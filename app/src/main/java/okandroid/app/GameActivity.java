@@ -1,0 +1,240 @@
+package okandroid.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.graphics.Color;
+import android.opengl.GLSurfaceView;
+import android.os.Bundle;
+import android.os.Process;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.window.OnBackInvokedDispatcher;
+import com.jme3.audio.AudioRenderer;
+import com.jme3.input.KeyInput;
+import com.jme3.system.SystemListener;
+import com.jme3.system.android.GestureInputHandler;
+import com.jme3.system.android.JmeAndroidSystem;
+import com.jme3.system.android.OGLESContext;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import okandroid.input.GestureMouseInput;
+import okandroid.log.Logger;
+import okandroid.log.Logs;
+import toniarts.openkeeper.Main;
+import toniarts.openkeeper.view.TouchBridge;
+
+/**
+ * Shows the game. It has a process of its own (see the manifest), because the
+ * game keeps much in static fields and can't start twice in one process.
+ */
+public final class GameActivity extends Activity implements SystemListener {
+
+    private final TouchBridge bridge = new TouchBridge();
+    private Main app;
+    private GLSurfaceView view;
+    private GestureMouseInput input;
+    private volatile boolean initialized;
+    private volatile boolean failed;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(null);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        Map<String, String> arguments = new HashMap<>();
+        if (!getIntent().getBooleanExtra("movies", true)) {
+            arguments.put("nomovies", null);
+        }
+        int height = getIntent().getIntExtra("height", 720);
+
+        try {
+            app = Main.create(arguments);
+            app.start();
+            OGLESContext context = (OGLESContext) app.getContext();
+            context.setSystemListener(this);
+            float slop = ViewConfiguration.get(this).getScaledTouchSlop()
+                    * (float) height / Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels);
+            input = new GestureMouseInput(bridge, bridge, slop, () -> runOnUiThread(
+                    () -> view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)));
+            GestureInputHandler.install(context, input);
+            view = context.createView(this);
+        } catch (Exception e) {
+            handleError("The game could not start", e);
+            return;
+        }
+        JmeAndroidSystem.setView(view);
+
+        android.graphics.Rect screen = getWindowManager().getMaximumWindowMetrics().getBounds();
+        int longSide = Math.max(screen.width(), screen.height());
+        int shortSide = Math.min(screen.width(), screen.height());
+        view.getHolder().setFixedSize(Math.round((float) longSide * height / shortSide), height);
+
+        // Drawing at a lower resolution than the screen's is faster and makes the interface finger-sized
+        view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int w = r - l;
+            int h = b - t;
+            if (w > 0 && h > 0 && (w != or - ol || h != ob - ot)) {
+                int scaled = Math.min(height, h);
+                v.post(() -> view.getHolder().setFixedSize(Math.round((float) w * scaled / h), scaled));
+            }
+        });
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        root.addView(view);
+        root.addView(new ControlsView(this, input, bridge));
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets i = insets.getInsets(WindowInsets.Type.displayCutout());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        setContentView(root);
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                () -> input.postKeyPress(KeyInput.KEY_ESCAPE));
+        hideBars();
+    }
+
+    private void hideBars() {
+        WindowInsetsController bars = getWindow().getInsetsController();
+        if (bars != null) {
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsets.Type.systemBars());
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) {
+            hideBars();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (view == null || failed) {
+            return;
+        }
+        view.onResume();
+        AudioRenderer audio = app.getAudioRenderer();
+        if (audio != null) {
+            audio.resumeAll();
+        }
+        app.gainFocus();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (view == null || failed) {
+            return;
+        }
+        input.postCancel();
+        if (initialized) {
+            // The game's clock runs in a thread of its own and wouldn't stop with the picture
+            Future<Void> paused = app.enqueue(() -> {
+                bridge.pauseGame();
+                return null;
+            });
+            try {
+                paused.get(500, TimeUnit.MILLISECONDS);
+            } catch (Exception e) {
+                Logs.write(Logger.Level.WARNING, "GameActivity", "Could not pause the game", e);
+            }
+        }
+        app.loseFocus();
+        view.onPause();
+        AudioRenderer audio = app.getAudioRenderer();
+        if (audio != null) {
+            audio.pauseAll();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (isFinishing()) {
+            Process.killProcess(Process.myPid());
+        }
+    }
+
+    // SystemListener, called on the game's thread
+
+    @Override
+    public void initialize() {
+        app.initialize();
+        bridge.setApp(app);
+        initialized = true;
+    }
+
+    @Override
+    public void reshape(int width, int height) {
+        app.reshape(width, height);
+    }
+
+    @Override
+    public void reshape(int logicalWidth, int logicalHeight, int framebufferWidth, int framebufferHeight) {
+        app.reshape(logicalWidth, logicalHeight, framebufferWidth, framebufferHeight);
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void rescale(float x, float y) {
+        app.rescale(x, y);
+    }
+
+    @Override
+    public void update() {
+        if (failed) {
+            return;
+        }
+        try {
+            bridge.refresh();
+            app.update();
+        } catch (RuntimeException | Error e) {
+            handleError("The game crashed", e);
+        }
+    }
+
+    @Override
+    public void requestClose(boolean esc) {
+        app.requestClose(esc);
+    }
+
+    @Override
+    public void gainFocus() {
+    }
+
+    @Override
+    public void loseFocus() {
+    }
+
+    @Override
+    public void destroy() {
+        app.destroy();
+        runOnUiThread(this::finish);
+    }
+
+    @Override
+    public void handleError(String message, Throwable thrown) {
+        failed = true;
+        Logs.write(Logger.Level.ERROR, "GameActivity", message, thrown);
+        runOnUiThread(() -> {
+            if (!isFinishing()) {
+                new AlertDialog.Builder(this).setTitle(message)
+                        .setMessage(thrown + "\n\nThe details are in the log files, which you can share from the start screen.")
+                        .setCancelable(false)
+                        .setPositiveButton("Close", (d, w) -> finish())
+                        .show();
+            }
+        });
+    }
+}

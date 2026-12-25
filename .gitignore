@@ -1,0 +1,8 @@
+.gradle/
+build/
+upstream/
+local.properties
+.idea/
+*.iml
+*.apk
+__pycache__/

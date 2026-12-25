@@ -1,0 +1,121 @@
+plugins {
+    id 'com.android.application'
+}
+
+def upstream = new Properties()
+file("$rootDir/upstream.properties").withInputStream { upstream.load(it) }
+def upstreamDir = file("$rootDir/upstream")
+def ported = layout.buildDirectory.dir('ported').get().asFile
+def jme = '3.10.0-stable'
+
+android {
+    namespace 'org.openkeeper.android'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'org.openkeeper.android'
+        minSdk 36 // The game uses Java library parts that came with Android 16
+        targetSdk 36
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName "0.1.${versionCode}"
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    signingConfigs {
+        // Not a secret: it only keeps every build updatable over the last one
+        sideload {
+            storeFile file('sideload.keystore')
+            storePassword 'openkeeper'
+            keyAlias 'openkeeper'
+            keyPassword 'openkeeper'
+        }
+    }
+
+    buildTypes {
+        release {
+            // The game finds many classes by name, so nothing may be renamed or removed
+            minifyEnabled false
+            signingConfig signingConfigs.sideload
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+
+    sourceSets {
+        main {
+            java.srcDir "$ported/java"
+            resources.srcDir "$ported/resources"
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/LICENSE*', 'META-INF/NOTICE*', 'META-INF/DEPENDENCIES', 'META-INF/INDEX.LIST',
+                         'META-INF/versions/**', 'META-INF/maven/**', '**/*.xcf', '**/*.psd']
+            pickFirsts += ['**']
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+configurations.configureEach {
+    // Android has its own XML pull parser
+    exclude group: 'xpp3'
+    exclude group: 'xmlpull'
+    // OpenKeeper's own version of Nifty GUI
+    resolutionStrategy.dependencySubstitution {
+        substitute module('com.github.nifty-gui:nifty') using module('com.github.tonihele.nifty-gui:nifty:1.4-SNAPSHOT')
+        substitute module('com.github.nifty-gui:nifty-default-controls') using module('com.github.tonihele.nifty-gui:nifty-default-controls:1.4-SNAPSHOT')
+        substitute module('com.github.nifty-gui:nifty-style-black') using module('com.github.tonihele.nifty-gui:nifty-style-black:1.4-SNAPSHOT')
+    }
+}
+
+dependencies {
+    implementation "org.jmonkeyengine:jme3-core:$jme"
+    implementation "org.jmonkeyengine:jme3-android:$jme"
+    implementation "org.jmonkeyengine:jme3-plugins:$jme"
+    implementation "org.jmonkeyengine:jme3-effects:$jme"
+    implementation "org.jmonkeyengine:jme3-networking:$jme"
+    implementation "org.jmonkeyengine:jme3-niftygui:$jme"
+    implementation 'com.badlogicgames.gdx:gdx-ai:1.8.2'
+    implementation 'javax.vecmath:vecmath:1.5.2'
+    implementation 'com.simsilica:zay-es:1.6.0'
+    implementation 'com.simsilica:zay-es-net:1.6.0'
+    implementation 'com.simsilica:sio2:1.8.0'
+    implementation 'com.simsilica:sim-ethereal:1.8.0'
+    implementation 'com.google.guava:guava:33.4.8-android'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.register('fetchUpstream', Exec) {
+    def stamp = file("$upstreamDir/.git/fetched-${upstream.commit}")
+    onlyIf { !stamp.exists() }
+    workingDir rootDir
+    commandLine 'sh', '-c', """
+        set -e
+        rm -rf upstream
+        git init -q upstream
+        cd upstream
+        git fetch -q --depth 1 '${upstream.repository}' '${upstream.commit}'
+        git checkout -q FETCH_HEAD
+        touch '.git/fetched-${upstream.commit}'
+    """
+}
+
+tasks.register('portSource', Exec) {
+    dependsOn 'fetchUpstream'
+    inputs.dir "$rootDir/port"
+    inputs.file "$rootDir/upstream.properties"
+    outputs.dir ported
+    workingDir rootDir
+    commandLine 'python3', 'port/port.py', 'upstream', ported.path
+}
+
+tasks.named('preBuild') { dependsOn 'portSource' }

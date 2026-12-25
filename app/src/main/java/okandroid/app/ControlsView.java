@@ -1,0 +1,239 @@
+package okandroid.app;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import com.jme3.input.KeyInput;
+import okandroid.input.GestureMouseInput;
+import okandroid.input.TouchGestures;
+import toniarts.openkeeper.view.TouchBridge;
+
+/** The buttons drawn over the game. Touches that miss them go to the game. */
+@SuppressLint({"ViewConstructor", "ClickableViewAccessibility"})
+final class ControlsView extends FrameLayout {
+
+    private static final int GOLD = 0xFFE8C36A;
+    private static final int BACKGROUND = 0xB0201810;
+
+    private final GestureMouseInput input;
+    private final TouchBridge bridge;
+    private final LinearLayout map;
+    private final TextView drag;
+    private final TextView cancel;
+    private final FrameLayout possession;
+    private final Stick stick;
+    private boolean dragSelects;
+
+    ControlsView(Context context, GestureMouseInput input, TouchBridge bridge) {
+        super(context);
+        this.input = input;
+        this.bridge = bridge;
+
+        map = new LinearLayout(context);
+        map.setOrientation(LinearLayout.VERTICAL);
+        drag = button("Move", 60, 44);
+        drag.setOnClickListener(v -> {
+            dragSelects = !dragSelects;
+            bridge.setDragSelects(dragSelects);
+            drag.setText(dragSelects ? "Dig" : "Move");
+            paint(drag, dragSelects);
+        });
+        drag.setContentDescription("Switch one finger between moving the map and marking tiles to dig");
+        cancel = button("Cancel", 60, 44);
+        cancel.setOnClickListener(v -> {
+            input.postButton(TouchGestures.Output.RIGHT, true);
+            input.postButton(TouchGestures.Output.RIGHT, false);
+        });
+        map.addView(drag, spaced(60, 44));
+        map.addView(cancel, spaced(60, 44));
+        addView(map, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL));
+
+        possession = new FrameLayout(context);
+        stick = new Stick(context);
+        LayoutParams stickPlace = new LayoutParams(dp(150), dp(150), Gravity.START | Gravity.CENTER_VERTICAL);
+        stickPlace.leftMargin = dp(20);
+        possession.addView(stick, stickPlace);
+
+        LinearLayout right = new LinearLayout(context);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.END);
+        TextView leave = button("Leave", 72, 44);
+        leave.setOnClickListener(v -> {
+            input.postButton(TouchGestures.Output.RIGHT, true);
+            input.postButton(TouchGestures.Output.RIGHT, false);
+        });
+        right.addView(leave, spaced(72, 44));
+        LinearLayout actions = new LinearLayout(context);
+        int[] keys = {KeyInput.KEY_1, KeyInput.KEY_2, KeyInput.KEY_3, KeyInput.KEY_4};
+        String[] names = {"Fight", "Spell 1", "Spell 2", "Spell 3"};
+        for (int i = 0; i < keys.length; i++) {
+            int key = keys[i];
+            TextView action = button(names[i], 60, 40);
+            action.setOnClickListener(v -> input.postKeyPress(key));
+            actions.addView(action, spaced(60, 40));
+        }
+        right.addView(actions);
+        TextView attack = button("Attack", 92, 92);
+        attack.setOnTouchListener((v, e) -> {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                input.postButton(TouchGestures.Output.LEFT, true);
+                paint(attack, true);
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                input.postButton(TouchGestures.Output.LEFT, false);
+                paint(attack, false);
+            }
+            return true;
+        });
+        right.addView(attack, spaced(92, 92));
+        possession.addView(right, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+                Gravity.END | Gravity.CENTER_VERTICAL));
+        addView(possession, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+
+        map.setVisibility(GONE);
+        possession.setVisibility(GONE);
+    }
+
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            refresh();
+            postDelayed(this, 150);
+        }
+    };
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        post(poll);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(poll);
+        super.onDetachedFromWindow();
+    }
+
+    private void refresh() {
+        TouchGestures.Mode mode = bridge.getLastMode();
+        map.setVisibility(mode == TouchGestures.Mode.MAP ? VISIBLE : GONE);
+        cancel.setVisibility(bridge.isToolActive() ? VISIBLE : INVISIBLE);
+        if (mode != TouchGestures.Mode.POSSESSION && possession.getVisibility() == VISIBLE) {
+            stick.release();
+        }
+        possession.setVisibility(mode == TouchGestures.Mode.POSSESSION ? VISIBLE : GONE);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout.LayoutParams spaced(int width, int height) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(width), dp(height));
+        p.setMargins(dp(5), dp(5), dp(5), dp(5));
+        return p;
+    }
+
+    private TextView button(String label, int width, int height) {
+        TextView view = new TextView(getContext());
+        view.setText(label);
+        view.setTextSize(13);
+        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setGravity(Gravity.CENTER);
+        paint(view, false);
+        return view;
+    }
+
+    private void paint(TextView view, boolean on) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(on ? GOLD : BACKGROUND);
+        shape.setStroke(dp(1), GOLD);
+        shape.setCornerRadius(dp(10));
+        view.setBackground(shape);
+        view.setTextColor(on ? 0xFF201810 : GOLD);
+    }
+
+    /** Walks the possessed creature: the W, A, S and D keys, and Shift at the rim to run. */
+    private final class Stick extends View {
+
+        private static final int[] KEYS = {KeyInput.KEY_W, KeyInput.KEY_S, KeyInput.KEY_A, KeyInput.KEY_D, KeyInput.KEY_LSHIFT};
+        private final boolean[] down = new boolean[KEYS.length];
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float x;
+        private float y;
+
+        Stick(Context context) {
+            super(context);
+            setContentDescription("Walk");
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    float r = getWidth() / 2f;
+                    x = (e.getX() - r) / r;
+                    y = (e.getY() - r) / r;
+                    float length = (float) Math.hypot(x, y);
+                    if (length > 1) {
+                        x /= length;
+                        y /= length;
+                    }
+                    // Eight directions, so pressing slightly off an axis still walks straight
+                    boolean moving = length > 0.25f;
+                    float rest = Math.min(1, length) * 0.38f;
+                    set(0, moving && y < -rest);
+                    set(1, moving && y > rest);
+                    set(2, moving && x < -rest);
+                    set(3, moving && x > rest);
+                    set(4, length > 0.95f);
+                    invalidate();
+                }
+                case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> release();
+                default -> {
+                }
+            }
+            return true;
+        }
+
+        void release() {
+            x = 0;
+            y = 0;
+            for (int i = 0; i < KEYS.length; i++) {
+                set(i, false);
+            }
+            invalidate();
+        }
+
+        private void set(int i, boolean pressed) {
+            if (down[i] != pressed) {
+                down[i] = pressed;
+                input.postKey(KEYS[i], pressed);
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float r = getWidth() / 2f;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0x60201810);
+            canvas.drawCircle(r, r, r - dp(2), paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(2));
+            paint.setColor(GOLD);
+            canvas.drawCircle(r, r, r - dp(2), paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(down[4] ? 0xFFFFFFFF : GOLD);
+            canvas.drawCircle(r + x * r * 0.6f, r + y * r * 0.6f, r * 0.33f, paint);
+        }
+    }
+}

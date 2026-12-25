@@ -1,0 +1,38 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - name: Build
+        run: gradle --no-daemon --stacktrace testReleaseUnitTest assembleRelease
+      - name: Name the APK
+        run: cp app/build/outputs/apk/release/app-release.apk "OpenKeeper-${{ github.run_number }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenKeeper-APK
+          path: OpenKeeper-*.apk
+      - name: Publish as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" "OpenKeeper-${{ github.run_number }}.apk" \
+            --target "$GITHUB_SHA" --title "Build ${{ github.run_number }}" \
+            --notes "Open this page on your phone and tap the .apk file below to install."
