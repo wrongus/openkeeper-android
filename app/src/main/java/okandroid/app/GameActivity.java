@@ -219,6 +219,7 @@ public class GameActivity extends Activity implements SystemListener {
 
     @Override
     public void destroy() {
+        initialized = false;
         app.destroy();
         runOnUiThread(this::finish);
     }

@@ -41,7 +41,6 @@ import toniarts.openkeeper.game.network.NetworkClient;
 import toniarts.openkeeper.game.network.NetworkServer;
 import toniarts.openkeeper.game.state.MainMenuState;
 import toniarts.openkeeper.game.state.PlayerScreenController;
-import toniarts.openkeeper.game.state.loading.TitleScreenState;
 
 /**
  * Only in the "check" build, which runs on an emulator without any game files:
@@ -64,9 +63,17 @@ public final class CheckActivity extends GameActivity {
 
     @Override
     public void initialize() {
-        new java.io.File(AppDirs.home(), "assets/Converted").mkdirs();
+        // The title screen loads the game in a thread of its own and would quit for lack of it. Reading
+        // from this pipe, which nobody writes to, keeps that thread waiting
+        java.io.File texts = new java.io.File(AppDirs.home(), "assets/Converted/Interface/Texts");
+        texts.mkdirs();
+        attempt("hold the title screen", () -> {
+            java.io.File pipe = new java.io.File(texts, "Text.properties");
+            if (!pipe.exists()) {
+                android.system.Os.mkfifo(pipe.getPath(), 0600);
+            }
+        });
         attempt("engine start", super::initialize);
-        attempt("take out the title screen", () -> app.getStateManager().detach(app.getStateManager().getState(TitleScreenState.class)));
         app.getAssetManager().registerLocator("", Placeholders.class);
 
         Nifty nifty = app.getNifty();
