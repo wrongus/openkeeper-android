@@ -1,16 +1,36 @@
 # Runs on an emulator: Android checks every class of the app, then CheckActivity tries out the game
 P=org.openkeeper.android
+shot() { # Prints the screen into the log, as a small picture
+    adb exec-out screencap -p > "$1.png"
+    python3 -c "import PIL" 2>/dev/null || pip install -q pillow --break-system-packages
+    python3 -c "from PIL import Image; Image.open('$1.png').convert('RGB').resize((1000, 1000 * Image.open('$1.png').height // Image.open('$1.png').width)).save('$1.jpg', quality=70)"
+    echo "SHOT $1 $(base64 -w0 "$1.jpg")"
+}
 adb root; sleep 5; adb wait-for-device
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell svc power stayon true
+adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
+sleep 30
 adb logcat -G 16M; adb logcat -c
 adb install -r app/build/outputs/apk/check/app-check.apk || exit 1
 adb shell cmd package compile -m verify -f $P
 adb logcat -d | grep -E 'dex2oat64: (Verification error|Rejecting|.*failed to verify)' > rejected.txt
 echo "=== rejected classes: $(wc -l < rejected.txt)"; cat rejected.txt
-adb shell am start -W -n $P/okandroid.app.SetupActivity
+adb shell am start -W -n $P/okandroid.app.SetupActivity > /dev/null
 sleep 5; adb shell pidof $P && echo "start screen runs"
-adb shell am start -W -n $P/okandroid.app.CheckActivity
-for i in $(seq 60); do adb shell cat /data/data/$P/files/game.log > game.log 2>/dev/null; grep -q FINISHED game.log && break; sleep 5; done
-adb exec-out screencap -p > screen.png
+shot start
+adb shell am force-stop $P
+adb shell am start -n $P/okandroid.app.CheckActivity > /dev/null
+for i in $(seq 70); do
+    sleep 4
+    adb shell cat /data/data/$P/files/game.log > game.log 2>/dev/null
+    grep -q FINISHED game.log && break
+    TOP=$(adb shell dumpsys activity activities | grep -m1 -i 'ResumedActivity')
+    case "$TOP" in *CheckActivity*) ;; *) echo "covered by: $TOP"; adb shell am start -f 0x20020000 -n $P/okandroid.app.CheckActivity > /dev/null ;; esac
+    case $i in 5|9|14) shot "game$i" ;; esac
+done
 echo "=== game log"; cat game.log
 echo "=== crashes"; adb logcat -d -b crash | head -80
+echo "=== end"
 [ ! -s rejected.txt ] && grep -q 'FINISHED with 0 failures' game.log
