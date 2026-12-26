@@ -94,6 +94,21 @@ def patch_main(t):
         return app;
     }
 
+    /**
+     * The engine keeps what goes wrong in a queued task to itself, unless somebody asks for the result
+     */
+    @Override
+    public <V> java.util.concurrent.Future<V> enqueue(java.util.concurrent.Callable<V> callable) {
+        return super.enqueue(() -> {
+            try {
+                return callable.call();
+            } catch (Exception ex) {
+                logger.log(Level.ERROR, "A queued task failed!", ex);
+                throw ex;
+            }
+        });
+    }
+
     private Main() {""", w)
     t = replace(t, 'System.getProperty("user.home")', "okandroid.app.AppDirs.home()", w)
     # Debug output of desktop OpenGL
@@ -162,7 +177,41 @@ def patch_tgq_frame(t):
     return t
 
 
+def patch_loading_state(t):
+    """The loading ran in a race with the render thread, which a PC wins and a phone loses"""
+    w = "LoadingState.java"
+    # Start loading when the state is set up, not from the constructor
+    t = replace(t, "        loadingThread.start();\n", "", w)
+    t = replace(t, "        setupTitleScreen();\n    }", "        setupTitleScreen();\n\n        loadingThread.start();\n    }", w)
+    # Finish when the states that got attached while loading are set up as well. States get
+    # set up at the start of a frame's update, so one whole update has to pass in between
+    t = replace(t, "    private final Thread loadingThread;\n", """    private final Thread loadingThread;
+    private volatile boolean loaded = false;
+    private int updatesSinceLoaded = 0;
+""", w)
+    t = replace(t, "    public void update(float tpf) {\n\n    }", """    public void update(float tpf) {
+        if (loaded && ++updatesSinceLoaded == 2) {
+            app.enqueue(() -> {
+
+                // Finally call the completion
+                onLoadComplete();
+
+                // Detach us
+                app.getStateManager().detach(LoadingState.this);
+            });
+        }
+    }""", w)
+    a = t.index("            // Enqueue to the render thread")
+    b = t.index("            });\n", a) + len("            });\n")
+    return t[:a] + "            // The rest happens in update()\n            loaded = true;\n" + t[b:]
+
+
 EDITS = {
+    "game/state/loading/LoadingState.java": patch_loading_state,
+    # The loader thread uses the state manager, possibly before initialize() came around to set it
+    "game/state/GameClientState.java": lambda t: replace(
+        t, "        this.app = (Main) app;\n        this.campaignLevel",
+        "        this.app = (Main) app;\n        this.stateManager = app.getStateManager();\n        this.campaignLevel", "GameClientState"),
     # 3084 lights make a texture 9253 wide, more than some phones can do
     "view/lighting/SceneLights.java": lambda t: replace(t, "MAX_LIGHTS = 3084;", "MAX_LIGHTS = 1000;", "SceneLights"),
     "video/tgq/TgqFrame.java": patch_tgq_frame,

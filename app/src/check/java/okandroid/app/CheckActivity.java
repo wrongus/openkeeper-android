@@ -1,5 +1,7 @@
 package okandroid.app;
 
+import com.jme3.app.state.AbstractAppState;
+import com.jme3.app.state.AppState;
 import com.jme3.asset.AssetInfo;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetLocator;
@@ -41,6 +43,7 @@ import toniarts.openkeeper.game.network.NetworkClient;
 import toniarts.openkeeper.game.network.NetworkServer;
 import toniarts.openkeeper.game.state.MainMenuState;
 import toniarts.openkeeper.game.state.PlayerScreenController;
+import toniarts.openkeeper.game.state.loading.SingleBarLoadingState;
 
 /**
  * Only in the "check" build, which runs on an emulator without any game files:
@@ -94,6 +97,7 @@ public final class CheckActivity extends GameActivity {
             nifty.registerScreenController(new PlayerScreenController(null, nifty));
             nifty.addXml(getClass().getResourceAsStream("/Interface/GameHUD.xml")); // Showing it takes a running game
         });
+        loading();
         add("server and client", this::network);
         add("movie sound", CheckActivity::sound);
         shaders();
@@ -168,6 +172,47 @@ public final class CheckActivity extends GameActivity {
     @Override
     public void handleError(String message, Throwable thrown) {
         fail(message, thrown);
+    }
+
+    private final List<String> loadingProblems = new ArrayList<>();
+    private volatile boolean loadingDone;
+
+    /** A phone's order of things: loading is quick, the frames in between are slow. */
+    private void loading() {
+        add("loading screen", () -> {
+            AppState loadedState = new AbstractAppState() { };
+            app.getStateManager().attach(new SingleBarLoadingState(app, "Check loading") {
+                @Override
+                public void onLoad() {
+                    if (assetManager == null || stateManager == null || inputManager == null) {
+                        loadingProblems.add("loading began before the state was set up");
+                    }
+                    setProgress(0.5f);
+                    app.enqueue(() -> {
+                        Thread.sleep(400);
+                        return null;
+                    });
+                    app.getStateManager().attach(loadedState);
+                }
+
+                @Override
+                public void onLoadComplete() {
+                    if (!loadedState.isInitialized()) {
+                        loadingProblems.add("loading ended before the new state was set up");
+                    }
+                    loadingDone = true;
+                }
+            });
+            Thread.sleep(400);
+        });
+        for (int i = 0; i < 3; i++) {
+            add("wait", () -> { });
+        }
+        add("loading screen's order", () -> {
+            if (!loadingDone || !loadingProblems.isEmpty()) {
+                throw new IllegalStateException("done: " + loadingDone + ", problems: " + loadingProblems);
+            }
+        });
     }
 
     private void network() throws Exception {

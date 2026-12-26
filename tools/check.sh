@@ -32,6 +32,6 @@ for i in $(seq 70); do
 done
 sleep 2; shot end
 echo "=== game log"; cat game.log
-echo "=== crashes"; adb logcat -d -b crash | head -80
+echo "=== crashes"; adb logcat -d -b crash | head -80; grep -A6 "queued task failed" game.log | head -40
 echo "=== end"
 [ ! -s rejected.txt ] && grep -q 'FINISHED with 0 failures' game.log

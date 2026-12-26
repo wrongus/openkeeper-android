@@ -8,6 +8,8 @@ import com.jme3.renderer.Camera;
 import de.lessvoid.nifty.elements.Element;
 import okandroid.input.GestureMouseInput;
 import okandroid.input.TouchGestures;
+import okandroid.log.Logger;
+import okandroid.log.Logs;
 import toniarts.openkeeper.Main;
 import toniarts.openkeeper.game.state.PlayerState;
 import toniarts.openkeeper.utils.WorldUtils;
@@ -47,7 +49,10 @@ public final class TouchBridge implements TouchGestures.Game, GestureMouseInput.
 
     /** Call on the game's thread now and then, the on-screen buttons follow it */
     public void refresh() {
-        mode();
+        TouchGestures.Mode before = lastMode;
+        if (mode() != before) {
+            Logs.write(Logger.Level.INFO, "TouchBridge", "Now controlling " + lastMode, null);
+        }
         PlayerInteractionState interaction = lastMode == TouchGestures.Mode.MAP ? interaction() : null;
         toolActive = interaction != null
                 && interaction.getInteractionState().getType() != PlayerInteractionState.InteractionState.Type.NONE;
