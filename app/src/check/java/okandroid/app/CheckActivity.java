@@ -64,6 +64,7 @@ public final class CheckActivity extends GameActivity {
 
     @Override
     public void initialize() {
+        new java.io.File(AppDirs.home(), "assets/Converted").mkdirs();
         attempt("engine start", super::initialize);
         attempt("take out the title screen", () -> app.getStateManager().detach(app.getStateManager().getState(TitleScreenState.class)));
         app.getAssetManager().registerLocator("", Placeholders.class);
