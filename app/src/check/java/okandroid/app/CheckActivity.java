@@ -97,6 +97,12 @@ public final class CheckActivity extends GameActivity {
         add("server and client", this::network);
         add("movie sound", CheckActivity::sound);
         shaders();
+        add("possession effect", () -> {
+            toniarts.openkeeper.view.filter.PossessionGamma gamma = new toniarts.openkeeper.view.filter.PossessionGamma(app.getAssetManager());
+            gamma.setEffect(toniarts.openkeeper.tools.convert.map.Creature.GammaEffect.VAMPIRE_RED);
+            app.getViewPort().addProcessor(gamma);
+        });
+        add("in-game interface again", () -> nifty.gotoScreen("hud"));
         add("done", () -> Logs.write(Logger.Level.INFO, "Check", "FINISHED with " + failures + " failures", null));
     }
 
@@ -105,7 +111,8 @@ public final class CheckActivity extends GameActivity {
     private void queueScreens(Nifty nifty) {
         ArrayDeque<Named> more = new ArrayDeque<>();
         for (String screen : nifty.getAllScreensName()) {
-            if (!seen.contains(screen)) {
+            // These show maps or a lobby, which take real game files
+            if (!seen.contains(screen) && !screen.equals("multiplayerLocal") && !screen.endsWith("MapSelect")) {
                 seen.add(screen);
                 more.add(new Named("screen " + screen, () -> nifty.gotoScreen(screen)));
             }

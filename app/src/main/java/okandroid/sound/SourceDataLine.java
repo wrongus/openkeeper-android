@@ -21,13 +21,15 @@ public final class SourceDataLine implements DataLine {
         if (min <= 0) {
             throw new LineUnavailableException("No audio output for " + format.sampleRate + " Hz");
         }
+        int frame = format.getFrameSize();
+        int size = (Math.max(min, bufferSize) + frame - 1) / frame * frame; // Whole frames, or it is refused
         try {
             track = new AudioTrack.Builder()
                     .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                             .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
                     .setAudioFormat(new android.media.AudioFormat.Builder().setSampleRate(format.sampleRate)
                             .setChannelMask(mask).setEncoding(encoding).build())
-                    .setBufferSizeInBytes(Math.max(min, bufferSize))
+                    .setBufferSizeInBytes(size)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build();
         } catch (UnsupportedOperationException | IllegalArgumentException e) {

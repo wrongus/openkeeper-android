@@ -30,6 +30,7 @@ for i in $(seq 70); do
     case "$TOP" in *CheckActivity*) ;; *) echo "covered by: $TOP"; adb shell am start -f 0x20020000 -n $P/okandroid.app.CheckActivity > /dev/null ;; esac
     case $i in 5|9|14) shot "game$i" ;; esac
 done
+sleep 2; shot end
 echo "=== game log"; cat game.log
 echo "=== crashes"; adb logcat -d -b crash | head -80
 echo "=== end"

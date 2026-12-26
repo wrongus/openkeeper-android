@@ -166,8 +166,11 @@ EDITS = {
     # 3084 lights make a texture 9253 wide, more than some phones can do
     "view/lighting/SceneLights.java": lambda t: replace(t, "MAX_LIGHTS = 3084;", "MAX_LIGHTS = 1000;", "SceneLights"),
     "video/tgq/TgqFrame.java": patch_tgq_frame,
-    "view/filter/PossessionGamma.java": lambda t: replace(
+    # On Android the engine draws in linear colours and converts them in a last step of its own
+    "view/filter/PossessionGamma.java": lambda t: replace(replace(
         t, "return pixels.flip();", "return (ByteBuffer) pixels.flip();", "PossessionGamma"),
+        "output == null ? renderer.isMainFrameBufferSrgb() : output.isSrgb()", "output == null || output.isSrgb()",
+        "PossessionGamma"),
     "tools/convert/KmfModelLoader.java": patch_model_loader,
     "Main.java": patch_main,
     "game/data/Settings.java": patch_settings,
@@ -188,6 +191,14 @@ EDITS = {
 }
 
 ASSET_EDITS = {
+    # The view of a possessed creature, made for desktop OpenGL only
+    "Shaders/PossessionGamma/Gamma.j3md": lambda t: replace(replace(
+        t, "VertexShader GLSL150:", "VertexShader GLSL310 GLSL300 GLSL150:", "Gamma.j3md"),
+        "FragmentShader GLSL150:", "FragmentShader GLSL310 GLSL300 GLSL150:", "Gamma.j3md"),
+    "Shaders/PossessionGamma/Gamma.frag": lambda t: replace(
+        t, "uniform sampler2D m_Frame;",
+        "#ifdef GL_ES\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n#endif\nuniform sampler2D m_Frame;",
+        "Gamma.frag"),
     # Light positions are read from a texture. In a vertex shader OpenGL ES reads
     # textures at low precision unless told otherwise, which would make lights jump
     "Shaders/DkLighting/Vertex.vert": lambda t: replace(replace(
