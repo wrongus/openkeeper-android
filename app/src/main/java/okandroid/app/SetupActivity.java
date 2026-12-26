@@ -97,6 +97,12 @@ public final class SetupActivity extends Activity {
         page.addView(text("In the dungeon: tap to click, tap with two fingers to right-click, drag to move the map, "
                 + "pinch to zoom, twist to turn. Hold, then drag, to mark an area for digging. "
                 + "Swipe back for the game menu.", 14));
+        page.addView(text("With a controller: left stick moves the map, right stick moves the hand. "
+                + "A picks up, digs and places (hold it to mark an area), B slaps, drops and cancels. "
+                + "Triggers zoom, LB and RB turn. X goes to your dungeon heart, Y opens the map, "
+                + "L3 goes to the next fight, R3 centers the hand. Start opens the game menu.\n"
+                + "Inside a creature: left stick walks, LT runs, right stick looks, RT or A attacks, "
+                + "LB and RB or the D-pad choose the attack, B leaves.", 14));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);

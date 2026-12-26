@@ -6,6 +6,8 @@ import com.jme3.asset.AssetInfo;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetLocator;
 import com.jme3.asset.AssetManager;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import com.jme3.input.KeyInput;
 import com.jme3.input.controls.ActionListener;
@@ -116,6 +118,7 @@ public final class CheckActivity extends GameActivity {
             app.getGuiNode().detachAllChildren(); // The title screen would cover it
             nifty.gotoScreen("start");
         });
+        controller();
         for (int i = 0; i < 6; i++) {
             add("wait", () -> { });
         }
@@ -270,6 +273,76 @@ public final class CheckActivity extends GameActivity {
             if (!spacePressed) {
                 throw new IllegalStateException("The space key did not arrive");
             }
+        });
+    }
+
+    private volatile boolean clicked;
+    private float pointerBefore;
+
+    /** What Android sends for a controller has to reach the game as a mouse and keys. */
+    private void controller() {
+        add("controller connects", () -> {
+            app.getInputManager().addMapping("check click", new com.jme3.input.controls.MouseButtonTrigger(0));
+            app.getInputManager().addListener((ActionListener) (name, pressed, tpf) -> clicked |= pressed, "check click");
+            app.getInputManager().setCursorVisible(true);
+
+            // Two pictures of 16 x 32: the first is red with a blue bottom, the second green
+            java.nio.IntBuffer data = BufferUtils.createIntBuffer(2 * 16 * 32);
+            for (int i = 0; i < data.capacity(); i++) {
+                data.put(i, i < 16 * 4 ? 0xFF0000FF : i < 16 * 32 ? 0xFFFF0000 : 0xFF00FF00);
+            }
+            com.jme3.cursors.plugins.JmeCursor cursor = new com.jme3.cursors.plugins.JmeCursor();
+            cursor.setNumImages(2);
+            cursor.setWidth(16);
+            cursor.setHeight(32);
+            cursor.setxHotSpot(0);
+            cursor.setyHotSpot(32);
+            cursor.setImagesData(data);
+            android.graphics.Bitmap[] pictures = PointerView.pictures(cursor);
+            if (pictures.length != 2 || pictures[0].getPixel(3, 0) != 0xFFFF0000 || pictures[0].getPixel(3, 31) != 0xFF0000FF
+                    || pictures[1].getPixel(3, 3) != 0xFF00FF00) {
+                throw new IllegalStateException("The pointer's pictures are wrong");
+            }
+            app.getInputManager().setMouseCursor(cursor);
+            pad(KeyEvent.KEYCODE_BUTTON_THUMBR);
+        });
+        add("wait", () -> Thread.sleep(300));
+        add("controller moves the pointer", () -> {
+            pointerBefore = app.getInputManager().getCursorPosition().x;
+            stick(0.9f);
+        });
+        add("wait", () -> { });
+        add("controller clicks", () -> {
+            stick(0);
+            pad(KeyEvent.KEYCODE_BUTTON_A);
+        });
+        add("wait", () -> Thread.sleep(300));
+        add("wait", () -> { });
+        add("controller arrived", () -> {
+            float x = app.getInputManager().getCursorPosition().x;
+            if (!clicked || x < pointerBefore + 5 || pointerBefore < 100) {
+                throw new IllegalStateException("clicked: " + clicked + ", pointer from " + pointerBefore + " to " + x);
+            }
+        });
+    }
+
+    private void pad(int keyCode) {
+        runOnUiThread(() -> {
+            for (int action : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+                long now = android.os.SystemClock.uptimeMillis();
+                dispatchKeyEvent(new KeyEvent(now, now, action, keyCode, 0, 0, -1, 0, 0, android.view.InputDevice.SOURCE_GAMEPAD));
+            }
+        });
+    }
+
+    private void stick(float right) {
+        runOnUiThread(() -> {
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent.PointerProperties id = new MotionEvent.PointerProperties();
+            MotionEvent.PointerCoords axes = new MotionEvent.PointerCoords();
+            axes.setAxisValue(MotionEvent.AXIS_Z, right);
+            dispatchGenericMotionEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, 1, new MotionEvent.PointerProperties[]{id},
+                    new MotionEvent.PointerCoords[]{axes}, 0, 0, 1, 1, 0, 0, android.view.InputDevice.SOURCE_JOYSTICK, 0));
         });
     }
 

@@ -11,6 +11,7 @@ import okandroid.input.TouchGestures;
 import okandroid.log.Logger;
 import okandroid.log.Logs;
 import toniarts.openkeeper.Main;
+import toniarts.openkeeper.game.data.Settings;
 import toniarts.openkeeper.game.state.EndGameState;
 import toniarts.openkeeper.game.state.PlayerState;
 import toniarts.openkeeper.utils.WorldUtils;
@@ -19,10 +20,12 @@ import toniarts.openkeeper.utils.WorldUtils;
  * What the touch controls need from the running game: what is on the screen
  * right now, and a way to move the camera under the fingers.
  */
-public final class TouchBridge implements TouchGestures.Game, GestureMouseInput.CameraControl {
+public final class TouchBridge implements GestureMouseInput.Game, GestureMouseInput.CameraControl {
 
     /** The zoom moves in the game's own fixed steps of about 5.5 % */
     private static final float ZOOM_STEP = FastMath.log(256f / 242f);
+
+    private static final float SCROLL_SPEED = 10;
 
     private volatile Main app;
     private volatile boolean dragSelects;
@@ -49,7 +52,7 @@ public final class TouchBridge implements TouchGestures.Game, GestureMouseInput.
         return toolActive;
     }
 
-    /** Whether the level is over and the game asks for the space key */
+    @Override
     public boolean isLevelEnded() {
         return levelEnded;
     }
@@ -189,6 +192,25 @@ public final class TouchBridge implements TouchGestures.Game, GestureMouseInput.
             float direction = Math.signum(zoomLeft);
             camera.zoom(direction);
             zoomLeft -= direction * ZOOM_STEP;
+        }
+    }
+
+    @Override
+    public void scroll(float right, float up) {
+        PlayerCamera camera = camera();
+        if (camera != null) {
+            // As fast as the game's own scroll keys, and its option for that
+            float speed = SCROLL_SPEED * Main.getUserSettings().getFloat(Settings.Setting.SCROLL_SPEED);
+            camera.move(-right * speed, 0);
+            camera.move(0, up * speed);
+        }
+    }
+
+    @Override
+    public void goToHeart() {
+        PlayerState player = state(PlayerState.class);
+        if (player != null && camera() != null) {
+            player.zoomToDungeon();
         }
     }
 

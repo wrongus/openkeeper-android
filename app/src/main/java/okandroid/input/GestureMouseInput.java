@@ -1,6 +1,7 @@
 package okandroid.input;
 
 import com.jme3.cursors.plugins.JmeCursor;
+import com.jme3.input.KeyInput;
 import com.jme3.input.MouseInput;
 import com.jme3.input.RawInputListener;
 import com.jme3.input.event.KeyInputEvent;
@@ -14,7 +15,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * The game's "mouse". Fingers and the on-screen buttons report in from
  * Android's thread, the engine collects the resulting events once a frame.
  */
-public final class GestureMouseInput implements MouseInput, TouchGestures.Output {
+public final class GestureMouseInput implements MouseInput, TouchGestures.Output, Gamepad.Output {
 
     /** Moves the camera, implemented by the game's side. */
     public interface CameraControl {
@@ -24,8 +25,19 @@ public final class GestureMouseInput implements MouseInput, TouchGestures.Output
         void zoom(float factor);
 
         void rotate(float radians);
+
+        /** What the scroll keys would move the camera in this many seconds */
+        void scroll(float right, float up);
+
+        void goToHeart();
     }
 
+    /** What the game says of itself. */
+    public interface Game extends TouchGestures.Game, Gamepad.Game {
+    }
+
+    /** The game scrolls the map while the mouse is at the edge, a stick must not get the pointer stuck there */
+    private static final int EDGE = 6;
     private static final float LOOK_SCALE = 1.6f;
 
     private final Queue<Runnable> fromAndroid = new ConcurrentLinkedQueue<>();
@@ -39,20 +51,120 @@ public final class GestureMouseInput implements MouseInput, TouchGestures.Output
     private final TouchGestures gestures;
     private volatile RawInputListener listener;
     private boolean initialized;
-    private int x;
-    private int y;
+    private volatile int x;
+    private volatile int y;
     private float lookX;
     private float lookY;
 
-    public GestureMouseInput(TouchGestures.Game game, CameraControl camera, float slop, Runnable vibrator) {
+    private final Gamepad pad;
+    private long lastTick;
+    private float triggerAxisLeft;
+    private float triggerAxisRight;
+    private float triggerButtonLeft;
+    private float triggerButtonRight;
+    private float[] sticks = new float[4];
+    private volatile boolean padInUse;
+    private volatile boolean cursorVisible = true;
+    private volatile JmeCursor cursor;
+    private volatile int width = 1280;
+    private volatile int height = 720;
+    private boolean placed;
+    private float restX;
+    private float restY;
+
+    public GestureMouseInput(Game game, CameraControl camera, float slop, Runnable vibrator) {
         this.camera = camera;
         this.vibrator = vibrator;
         gestures = new TouchGestures(game, this, slop);
+        pad = new Gamepad(game, this);
+    }
+
+    /** The size of the game's picture, which the pointer has to stay in */
+    public void setScreenSize(int width, int height) {
+        this.width = Math.max(1, width);
+        this.height = Math.max(1, height);
+    }
+
+    public int getScreenWidth() {
+        return width;
+    }
+
+    public int getScreenHeight() {
+        return height;
+    }
+
+    /** Whether the last input came from a controller and not from a finger */
+    public boolean isPadInUse() {
+        return padInUse;
+    }
+
+    public boolean isPointerShown() {
+        return padInUse && cursorVisible;
+    }
+
+    public int getPointerX() {
+        return x;
+    }
+
+    public int getPointerY() {
+        return y;
+    }
+
+    public JmeCursor getCursor() {
+        return cursor;
+    }
+
+    public void postPadButton(Gamepad.Button button, boolean pressed) {
+        padInUse |= pressed;
+        fromAndroid.add(() -> pad.button(button, pressed));
+    }
+
+    public void postTriggerButton(boolean left, boolean pressed) {
+        padInUse |= pressed;
+        fromAndroid.add(() -> {
+            if (left) {
+                triggerButtonLeft = pressed ? 1 : 0;
+            } else {
+                triggerButtonRight = pressed ? 1 : 0;
+            }
+            axes();
+        });
+    }
+
+    public void postAxes(float leftX, float leftY, float rightX, float rightY, float leftTrigger, float rightTrigger) {
+        padInUse |= Gamepad.isDeflected(leftX, leftY) || Gamepad.isDeflected(rightX, rightY) || leftTrigger > 0.2f || rightTrigger > 0.2f;
+        fromAndroid.add(() -> {
+            sticks = new float[]{leftX, leftY, rightX, rightY};
+            triggerAxisLeft = leftTrigger;
+            triggerAxisRight = rightTrigger;
+            axes();
+        });
+    }
+
+    private void axes() {
+        pad.axes(sticks[0], sticks[1], sticks[2], sticks[3], Math.max(triggerAxisLeft, triggerButtonLeft),
+                Math.max(triggerAxisRight, triggerButtonRight));
+    }
+
+    /** Lets go of everything on the controller */
+    public void postPadRelease() {
+        fromAndroid.add(() -> {
+            sticks = new float[4];
+            triggerAxisLeft = triggerAxisRight = triggerButtonLeft = triggerButtonRight = 0;
+            pad.releaseAll();
+        });
+    }
+
+    /** The controller got disconnected */
+    public void postPadGone() {
+        postPadRelease();
+        padInUse = false;
     }
 
     // Any thread
 
     public void postDown(int id, float x, float y, long time) {
+        padInUse = false;
         fromAndroid.add(() -> gestures.down(id, x, y, time));
     }
 
@@ -73,11 +185,15 @@ public final class GestureMouseInput implements MouseInput, TouchGestures.Output
     }
 
     public void postKey(int keyCode, boolean pressed) {
-        fromAndroid.add(() -> actions.add(() -> {
+        fromAndroid.add(() -> key(keyCode, pressed));
+    }
+
+    private void key(int keyCode, boolean pressed) {
+        actions.add(() -> {
             KeyInputEvent evt = new KeyInputEvent(keyCode, '\0', pressed, false);
             evt.setTime(getInputTimeNanos());
             listener.onKeyEvent(evt);
-        }));
+        });
     }
 
     /** A key that goes down and comes up again. */
@@ -99,8 +215,100 @@ public final class GestureMouseInput implements MouseInput, TouchGestures.Output
             int dy = ny - y;
             x = nx;
             y = ny;
+            restX = restY = 0;
+            placed = true;
             motion(dx, dy);
         });
+    }
+
+    // The controller's results, on the game's thread
+
+    @Override
+    public void movePointer(float dx, float dy) {
+        actions.add(() -> {
+            if (!placed) {
+                x = width / 2;
+                y = height / 2;
+                placed = true;
+            }
+            restX += dx * height;
+            restY += dy * height;
+            int wholeX = (int) restX;
+            int wholeY = (int) restY;
+            restX -= wholeX;
+            restY -= wholeY;
+            int nx = Math.max(EDGE, Math.min(width - 1 - EDGE, x + wholeX));
+            int ny = Math.max(EDGE, Math.min(height - 1 - EDGE, y + wholeY));
+            int movedX = nx - x;
+            int movedY = ny - y;
+            x = nx;
+            y = ny;
+            if (movedX != 0 || movedY != 0) {
+                motion(movedX, movedY);
+            }
+        });
+    }
+
+    @Override
+    public void centerPointer() {
+        moveTo(width / 2f, height / 2f);
+    }
+
+    @Override
+    public void mouse(int button, boolean pressed) {
+        if (pressed) {
+            if (!placed) {
+                centerPointer();
+            }
+            // What is under the pointer may have changed since it moved
+            actions.add(() -> motion(1, 0));
+            settle(1);
+        }
+        button(button, pressed);
+    }
+
+    @Override
+    public void key(Gamepad.Key key, boolean pressed) {
+        int code = switch (key) {
+            case ESCAPE -> KeyInput.KEY_ESCAPE;
+            case SPACE -> KeyInput.KEY_SPACE;
+            case MAP -> KeyInput.KEY_M;
+            case NEXT_FIGHT -> KeyInput.KEY_F;
+            case FORWARD -> KeyInput.KEY_W;
+            case BACKWARD -> KeyInput.KEY_S;
+            case STEP_LEFT -> KeyInput.KEY_A;
+            case STEP_RIGHT -> KeyInput.KEY_D;
+            case RUN -> KeyInput.KEY_LSHIFT;
+            case ATTACK_1 -> KeyInput.KEY_1;
+            case ATTACK_2 -> KeyInput.KEY_2;
+            case ATTACK_3 -> KeyInput.KEY_3;
+            case ATTACK_4 -> KeyInput.KEY_4;
+        };
+        if (!pressed) {
+            settle(1); // A quick tap must last a frame
+        }
+        key(code, pressed);
+    }
+
+    @Override
+    public void scroll(float right, float up) {
+        camera.scroll(right, up);
+    }
+
+    @Override
+    public void turn(float radians) {
+        camera.rotate(-radians);
+    }
+
+    @Override
+    public void lookAround(float dx, float dy) {
+        lookX += dx;
+        lookY += dy;
+    }
+
+    @Override
+    public void goToHeart() {
+        camera.goToHeart();
     }
 
     private void motion(int dx, int dy) {
@@ -168,6 +376,9 @@ public final class GestureMouseInput implements MouseInput, TouchGestures.Output
             r.run();
         }
         gestures.tick(android.os.SystemClock.uptimeMillis());
+        long now = System.nanoTime();
+        pad.tick(Math.min(0.1f, (now - lastTick) / 1e9f));
+        lastTick = now;
 
         while ((r = actions.poll()) != null && r != FRAME) {
             r.run();
@@ -203,6 +414,7 @@ public final class GestureMouseInput implements MouseInput, TouchGestures.Output
 
     @Override
     public void setCursorVisible(boolean visible) {
+        cursorVisible = visible;
     }
 
     @Override
@@ -212,6 +424,6 @@ public final class GestureMouseInput implements MouseInput, TouchGestures.Output
 
     @Override
     public void setNativeCursor(JmeCursor cursor) {
-        // A finger needs no pointer
+        this.cursor = cursor; // A finger needs no pointer, a controller does
     }
 }

@@ -48,6 +48,27 @@ Every build installs over the last one and keeps the converted game.
 | **Fight**, **Spell 1-3** | Choose the attack |
 | **Leave** | Leave the creature |
 
+## Game controller
+
+Connect one over Bluetooth or USB. The on-screen buttons go away while it is in use, and come back with a touch.
+
+| | In the dungeon | Inside a creature |
+| --- | --- | --- |
+| Left stick | Move the map | Walk |
+| Right stick | Move the hand | Look around |
+| D-pad | Move the hand slowly | Fight, spell 1-3 |
+| **A** | Left click, hold and move to mark an area | Attack |
+| **B** | Right click: slap, drop, cancel | Leave the creature |
+| **X** | Go to the dungeon heart | Attack |
+| **Y** / Select | Full screen map | |
+| **LB** / **RB** | Turn | Previous / next attack |
+| **LT** / **RT** | Zoom out / in | Run / attack |
+| Left stick click | Go to the next fight | |
+| Right stick click | Hand to the middle of the screen | |
+| Start | Game menu | Game menu |
+
+In menus both sticks move the hand, **A** selects and **B** goes back.
+
 ## If something goes wrong
 
 Use **Share log files** on the start screen. `game.log` holds the last run, `setup.log` the import and conversion.

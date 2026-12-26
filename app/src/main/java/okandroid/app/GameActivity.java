@@ -3,10 +3,14 @@ package okandroid.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Color;
+import android.hardware.input.InputManager;
 import android.opengl.GLSurfaceView;
 import android.os.Bundle;
 import android.os.Process;
 import android.view.HapticFeedbackConstants;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowInsets;
@@ -40,6 +44,7 @@ public class GameActivity extends Activity implements SystemListener {
     Main app;
     private GLSurfaceView view;
     private GestureMouseInput input;
+    private ControllerInput controller;
     private volatile boolean initialized;
     private volatile boolean failed;
 
@@ -63,6 +68,7 @@ public class GameActivity extends Activity implements SystemListener {
                     * (float) height / Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels);
             input = new GestureMouseInput(bridge, bridge, slop, () -> runOnUiThread(
                     () -> view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)));
+            controller = new ControllerInput(input);
             GestureInputHandler.install(context, input);
             view = context.createView(this);
         } catch (Exception e) {
@@ -96,9 +102,49 @@ public class GameActivity extends Activity implements SystemListener {
             return WindowInsets.CONSUMED;
         });
         setContentView(root);
+        getSystemService(InputManager.class).registerInputDeviceListener(devices, null);
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 () -> input.postKeyPress(KeyInput.KEY_ESCAPE));
         hideBars();
+    }
+
+    private final InputManager.InputDeviceListener devices = new InputManager.InputDeviceListener() {
+        @Override
+        public void onInputDeviceAdded(int id) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (ControllerInput.isController(device)) {
+                Logs.write(Logger.Level.INFO, "GameActivity", "Controller connected: " + device.getName(), null);
+            }
+        }
+
+        @Override
+        public void onInputDeviceRemoved(int id) {
+            // Android only says which one is gone, not what it was
+            for (int other : InputDevice.getDeviceIds()) {
+                if (ControllerInput.isController(InputDevice.getDevice(other))) {
+                    return;
+                }
+            }
+            if (input.isPadInUse()) {
+                Logs.write(Logger.Level.INFO, "GameActivity", "Controller gone", null);
+            }
+            controller.release();
+            input.postPadGone();
+        }
+
+        @Override
+        public void onInputDeviceChanged(int id) {
+        }
+    };
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return controller != null && controller.onKey(event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        return controller != null && controller.onMotion(event) || super.dispatchGenericMotionEvent(event);
     }
 
     private void hideBars() {
@@ -138,6 +184,7 @@ public class GameActivity extends Activity implements SystemListener {
             return;
         }
         input.postCancel();
+        controller.release();
         if (initialized) {
             // The game's clock runs in a thread of its own and wouldn't stop with the picture
             Future<Void> paused = app.enqueue(() -> {
@@ -161,6 +208,7 @@ public class GameActivity extends Activity implements SystemListener {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        getSystemService(InputManager.class).unregisterInputDeviceListener(devices);
         if (isFinishing()) {
             Process.killProcess(Process.myPid());
         }

@@ -38,6 +38,7 @@ public final class GestureInputHandler extends AndroidInputHandler {
     public void loadSettings(AppSettings settings) {
         gameWidth = settings.getWidth();
         gameHeight = settings.getHeight();
+        gestures.setScreenSize(gameWidth, gameHeight);
     }
 
     @Override

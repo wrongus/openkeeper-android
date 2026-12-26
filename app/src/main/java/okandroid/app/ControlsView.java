@@ -32,12 +32,14 @@ final class ControlsView extends FrameLayout {
     private final FrameLayout possession;
     private final Stick stick;
     private final TextView debriefing;
+    private final PointerView pointer;
     private boolean dragSelects;
 
     ControlsView(Context context, GestureMouseInput input, TouchBridge bridge) {
         super(context);
         this.input = input;
         this.bridge = bridge;
+        pointer = new PointerView(context, input);
 
         map = new LinearLayout(context);
         map.setOrientation(LinearLayout.VERTICAL);
@@ -105,6 +107,7 @@ final class ControlsView extends FrameLayout {
         LayoutParams debriefingPlace = new LayoutParams(dp(150), dp(52), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
         debriefingPlace.bottomMargin = dp(72);
         addView(debriefing, debriefingPlace);
+        addView(pointer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         map.setVisibility(GONE);
         possession.setVisibility(GONE);
@@ -133,13 +136,18 @@ final class ControlsView extends FrameLayout {
 
     private void refresh() {
         TouchGestures.Mode mode = bridge.getLastMode();
-        map.setVisibility(mode == TouchGestures.Mode.MAP ? VISIBLE : GONE);
+        boolean pad = input.isPadInUse();
+        map.setVisibility(mode == TouchGestures.Mode.MAP && !pad ? VISIBLE : GONE);
+        if (input.isPointerShown()) {
+            pointer.invalidate(); // It keeps itself going from there
+        }
         cancel.setVisibility(bridge.isToolActive() ? VISIBLE : INVISIBLE);
-        if (mode != TouchGestures.Mode.POSSESSION && possession.getVisibility() == VISIBLE) {
+        if ((mode != TouchGestures.Mode.POSSESSION || pad) && possession.getVisibility() == VISIBLE) {
             stick.release();
         }
         debriefing.setVisibility(bridge.isLevelEnded() ? VISIBLE : GONE);
-        possession.setVisibility(mode == TouchGestures.Mode.POSSESSION ? VISIBLE : GONE);
+        debriefing.setText(pad ? "Debriefing (A)" : "Debriefing");
+        possession.setVisibility(mode == TouchGestures.Mode.POSSESSION && !pad ? VISIBLE : GONE);
     }
 
     private int dp(int value) {
