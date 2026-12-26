@@ -92,8 +92,7 @@ public final class CheckActivity extends GameActivity {
         });
         add("in-game interface", () -> {
             nifty.registerScreenController(new PlayerScreenController(null, nifty));
-            nifty.addXml(getClass().getResourceAsStream("/Interface/GameHUD.xml"));
-            queueScreens(nifty);
+            nifty.addXml(getClass().getResourceAsStream("/Interface/GameHUD.xml")); // Showing it takes a running game
         });
         add("server and client", this::network);
         add("movie sound", CheckActivity::sound);
@@ -103,9 +102,9 @@ public final class CheckActivity extends GameActivity {
             gamma.setEffect(toniarts.openkeeper.tools.convert.map.Creature.GammaEffect.VAMPIRE_RED);
             app.getViewPort().addProcessor(gamma);
         });
-        add("in-game interface again", () -> {
+        add("main menu again", () -> {
             app.getGuiNode().detachAllChildren(); // The title screen would cover it
-            nifty.gotoScreen("hud");
+            nifty.gotoScreen("start");
         });
         for (int i = 0; i < 6; i++) {
             add("wait", () -> { });

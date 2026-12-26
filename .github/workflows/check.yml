@@ -2,7 +2,7 @@ name: Check on Android
 
 on:
   push:
-    branches: [main, check-on-android]
+    branches: [main]
   workflow_dispatch:
 
 jobs:

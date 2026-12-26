@@ -6,8 +6,8 @@ you need your own copy of Dungeon Keeper 2, for example from GOG.
 
 Needs Android 16 and a 64-bit ARM phone.
 
-**State: first version.** The code compiles against Android 16 and the touch gestures are tested, but it has not
-run on a phone yet. OpenKeeper itself is also unfinished, so parts of the original game are missing or differ.
+**State: early.** Importing and converting the game works on a phone, playing is being tried out.
+OpenKeeper itself is also unfinished, so parts of the original game are missing or differ.
 
 ## Get the APK
 
@@ -57,6 +57,9 @@ Use **Share log files** on the start screen. `game.log` holds the last run, `set
   and changes the few places Android can't handle. It stops with a message if OpenKeeper changed underneath an edit.
 - `port/overlay` replaces whole OpenKeeper files, and adds the bridge to the touch controls.
 - `app/src/main/java/okandroid` has the app itself and stand-ins for Java parts that Android lacks.
+
+- "Check on Android" (`tools/check.sh`) runs the `check` build on an emulator after each push. Android checks all
+  classes, then `CheckActivity` starts the engine and tries the menus, shaders, network and sound without game files.
 
 To follow OpenKeeper's progress, put a newer commit in `upstream.properties`.
 
