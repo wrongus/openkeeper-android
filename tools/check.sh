@@ -35,13 +35,13 @@ echo "=== game log"; cat game.log
 echo "=== crashes"; adb logcat -d -b crash | head -80; grep -A6 "queued task failed" game.log | head -40
 adb shell am force-stop $P
 adb shell am start -n $P/okandroid.app.TestsActivity > /dev/null
-for i in $(seq 90); do
+for i in $(seq 240); do
     sleep 5
-    adb shell cat /data/data/$P/files/tests.log > tests.log 2>/dev/null
+    adb shell cat /data/data/$P/files/test-results.txt > tests.log 2>/dev/null
     grep -q 'FINISHED tests' tests.log && break
     adb shell pidof $P:tests > /dev/null || break
 done
-echo "=== tests"; cut -c1-300 tests.log
+echo "=== tests"; cut -c1-400 tests.log | grep -v "^DEBUG"; echo "last: $(grep "^DEBUG" tests.log | tail -1), $(grep -c "^DEBUG" tests.log) classes"; tail -c 3000 tests.log
 echo "=== test crashes"; adb logcat -d -b crash | tail -60
 echo "=== end"
 [ ! -s rejected.txt ] && grep -q 'FINISHED with 0 failures' game.log

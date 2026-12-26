@@ -5,14 +5,17 @@ import android.os.Bundle;
 import android.view.View;
 import com.jme3.system.android.JmeAndroidSystem;
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.PrintWriter;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import okandroid.log.Logger;
-import okandroid.log.Logs;
 import org.junit.platform.engine.DiscoverySelector;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
@@ -33,6 +36,7 @@ public final class TestsActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        new File(getFilesDir(), "test-results.txt").delete();
         View view = new View(this);
         setContentView(view);
         JmeAndroidSystem.setView(view);
@@ -65,8 +69,16 @@ public final class TestsActivity extends Activity {
         watch.start();
     }
 
-    private static void log(Logger.Level level, String message, Throwable e) {
-        Logs.write(level, "Tests", message, e);
+    /** The results get their own file, because the game's own log lines would fill the normal one. */
+    private synchronized void log(Logger.Level level, String message, Throwable e) {
+        try (PrintWriter out = new PrintWriter(new FileWriter(new File(getFilesDir(), "test-results.txt"), true))) {
+            out.println(level + " Tests: " + message);
+            if (e != null) {
+                e.printStackTrace(out);
+            }
+        } catch (IOException x) {
+            android.util.Log.e("Tests", message, x);
+        }
     }
 
     private void run() throws Exception {
@@ -84,6 +96,9 @@ public final class TestsActivity extends Activity {
             @Override
             public void executionStarted(TestIdentifier id) {
                 running = id.getUniqueId();
+                if (id.getParentId().isPresent() && !id.isTest()) {
+                    log(Logger.Level.DEBUG, id.getDisplayName(), null);
+                }
             }
 
             @Override
