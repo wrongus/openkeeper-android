@@ -34,10 +34,10 @@ import toniarts.openkeeper.view.TouchBridge;
  * Shows the game. It has a process of its own (see the manifest), because the
  * game keeps much in static fields and can't start twice in one process.
  */
-public final class GameActivity extends Activity implements SystemListener {
+public class GameActivity extends Activity implements SystemListener {
 
-    private final TouchBridge bridge = new TouchBridge();
-    private Main app;
+    final TouchBridge bridge = new TouchBridge();
+    Main app;
     private GLSurfaceView view;
     private GestureMouseInput input;
     private volatile boolean initialized;

@@ -1,0 +1,299 @@
+package okandroid.app;
+
+import com.jme3.asset.AssetInfo;
+import com.jme3.asset.AssetKey;
+import com.jme3.asset.AssetLocator;
+import com.jme3.asset.AssetManager;
+import com.jme3.light.AmbientLight;
+import com.jme3.light.PointLight;
+import com.jme3.material.MatParam;
+import com.jme3.material.Material;
+import com.jme3.math.ColorRGBA;
+import com.jme3.math.Matrix4f;
+import com.jme3.math.Vector2f;
+import com.jme3.math.Vector3f;
+import com.jme3.math.Vector4f;
+import com.jme3.scene.Geometry;
+import com.jme3.scene.shape.Box;
+import com.jme3.shader.VarType;
+import com.jme3.texture.Image;
+import com.jme3.texture.Texture2D;
+import com.jme3.texture.image.ColorSpace;
+import com.jme3.util.BufferUtils;
+import de.lessvoid.nifty.Nifty;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.ListResourceBundle;
+import java.util.Properties;
+import okandroid.awt.image.BufferedImage;
+import okandroid.imageio.ImageIO;
+import okandroid.log.Logger;
+import okandroid.log.Logs;
+import okandroid.sound.AudioFormat;
+import okandroid.sound.SourceDataLine;
+import toniarts.openkeeper.game.network.NetworkClient;
+import toniarts.openkeeper.game.network.NetworkServer;
+import toniarts.openkeeper.game.state.MainMenuState;
+import toniarts.openkeeper.game.state.PlayerScreenController;
+import toniarts.openkeeper.game.state.loading.TitleScreenState;
+
+/**
+ * Only in the "check" build, which runs on an emulator without any game files:
+ * tries as much of the game as is possible without them, and logs what fails.
+ */
+public final class CheckActivity extends GameActivity {
+
+    interface Step {
+
+        void run() throws Exception;
+    }
+
+    private record Named(String name, Step step) {
+    }
+
+    private final ArrayDeque<Named> steps = new ArrayDeque<>();
+    private int frame;
+    private int failures;
+    private String current = "frames";
+
+    @Override
+    public void initialize() {
+        attempt("engine start", super::initialize);
+        attempt("take out the title screen", () -> app.getStateManager().detach(app.getStateManager().getState(TitleScreenState.class)));
+        app.getAssetManager().registerLocator("", Placeholders.class);
+
+        Nifty nifty = app.getNifty();
+        add("main menu", () -> {
+            nifty.setGlobalProperties(new Properties());
+            nifty.getGlobalProperties().setProperty("MULTI_CLICK_TIME", "1");
+            nifty.getGlobalProperties().setProperty("VERSION", "check");
+            for (String name : new String[]{"menu", "speech", "mpd1", "mpd2", "mpd3", "mpd4", "mpd5", "mpd6"}) {
+                nifty.addResourceBundle(name, new NumberedTexts());
+            }
+            MainMenuState state = new MainMenuState(false, app.getAssetManager(), app);
+            app.getStateManager().attach(state);
+            nifty.addXml(getClass().getResourceAsStream("/Interface/MainMenu.xml"));
+            queueScreens(nifty);
+        });
+        add("in-game interface", () -> {
+            nifty.registerScreenController(new PlayerScreenController(null, nifty));
+            nifty.addXml(getClass().getResourceAsStream("/Interface/GameHUD.xml"));
+            queueScreens(nifty);
+        });
+        add("server and client", this::network);
+        add("movie sound", CheckActivity::sound);
+        shaders();
+        add("done", () -> Logs.write(Logger.Level.INFO, "Check", "FINISHED with " + failures + " failures", null));
+    }
+
+    private final List<String> seen = new ArrayList<>();
+
+    private void queueScreens(Nifty nifty) {
+        ArrayDeque<Named> more = new ArrayDeque<>();
+        for (String screen : nifty.getAllScreensName()) {
+            if (!seen.contains(screen)) {
+                seen.add(screen);
+                more.add(new Named("screen " + screen, () -> nifty.gotoScreen(screen)));
+            }
+        }
+        while (!more.isEmpty()) {
+            steps.addFirst(more.removeLast());
+        }
+    }
+
+    private void add(String name, Step step) {
+        steps.add(new Named(name, step));
+    }
+
+    private void attempt(String name, Step step) {
+        current = name;
+        try {
+            step.run();
+            Logs.write(Logger.Level.INFO, "Check", "ok: " + name, null);
+        } catch (Throwable e) {
+            fail(name, e);
+        }
+    }
+
+    private void fail(String name, Throwable e) {
+        failures++;
+        Logs.write(Logger.Level.ERROR, "Check", "FAILED: " + name, e);
+    }
+
+    @Override
+    public void update() {
+        try {
+            app.update();
+        } catch (Throwable e) {
+            fail("frame after " + current, e);
+        }
+        if (++frame % 8 == 0 && !steps.isEmpty()) {
+            Named next = steps.poll();
+            attempt(next.name, next.step);
+        }
+    }
+
+    @Override
+    public void handleError(String message, Throwable thrown) {
+        fail(message, thrown);
+    }
+
+    private void network() throws Exception {
+        NetworkServer server = new NetworkServer("check", 7575);
+        server.start();
+        NetworkClient client = new NetworkClient("localhost", 7575);
+        client.start();
+        for (int i = 0; i < 50 && !client.getClient().isConnected(); i++) {
+            Thread.sleep(100);
+        }
+        boolean connected = client.getClient().isConnected();
+        client.close();
+        server.close();
+        if (!connected) {
+            throw new IOException("The client did not get a connection");
+        }
+    }
+
+    private static void sound() throws Exception {
+        SourceDataLine line = new SourceDataLine();
+        AudioFormat format = new AudioFormat(22050, 16, 2, true, false);
+        line.open(format, 22050);
+        line.start();
+        byte[] silence = new byte[22050 * 4];
+        int done = 0;
+        for (int i = 0; i < 300 && done < silence.length; i++) {
+            done += line.write(silence, done, Math.min(line.available(), silence.length - done));
+            Thread.sleep(10);
+        }
+        long position = line.getMicrosecondPosition();
+        line.drain();
+        line.close();
+        if (done < silence.length || position <= 0) {
+            throw new IOException("Wrote " + done + ", position " + position);
+        }
+    }
+
+    private void shaders() {
+        AssetManager assets = app.getAssetManager();
+        for (String def : new String[]{"MatDefs/DkLighting/Vertex.j3md", "MatDefs/DkLighting/Flat.j3md", "MatDefs/UnitFlower.j3md",
+            "MatDefs/Gui/ProgressIndicator.j3md", "MatDefs/Video/MovieMaterial.j3md", "Shaders/PossessionGamma/Gamma.j3md",
+            "MatDefs/LightingSprite.j3md", "Common/MatDefs/Misc/Unshaded.j3md", "Common/MatDefs/Misc/Particle.j3md",
+            "Common/MatDefs/Light/Lighting.j3md"}) {
+            add("shader " + def, () -> compile(new Material(assets, def)));
+            add("options of " + def, () -> {
+                // One after the other, so that they add up like in the game
+                List<MatParam> params = new ArrayList<>(new Material(assets, def).getMaterialDef().getMaterialParams());
+                boolean own = !def.startsWith("Common") && !def.contains("Sprite");
+                for (MatParam p : params) {
+                    if (own || Arrays.asList("DiffuseMap", "ColorMap", "VertexColor", "UseMaterialColors", "VertexLighting", "NumberOfTiles",
+                            "Speed", "UseVertexColor", "Color", "Texture", "UseInstancing", "NormalMap", "SpecularMap",
+                            "AlphaDiscardThreshold").contains(p.getName())) {
+                        attempt("shader " + def + " with " + p.getName(), () -> {
+                            Material m = new Material(assets, def);
+                            if (p.getName().equals("NumberOfBones")) {
+                                m.setInt("NumberOfBones", 40);
+                                m.setParam("BoneMatrices", VarType.Matrix4Array, matrices(40));
+                            } else if (!set(m, p)) {
+                                return;
+                            }
+                            compile(m);
+                        });
+                    }
+                }
+            });
+        }
+    }
+
+    private static Matrix4f[] matrices(int count) {
+        Matrix4f[] all = new Matrix4f[count];
+        Arrays.setAll(all, i -> new Matrix4f());
+        return all;
+    }
+
+    private static boolean set(Material m, MatParam p) {
+        Object value = switch (p.getVarType()) {
+            case Boolean -> true;
+            case Int -> 1;
+            case Float -> 0.5f;
+            case Vector2 -> new Vector2f(1, 1);
+            case Vector3 -> new Vector3f(1, 1, 1);
+            case Vector4 -> p.getName().contains("Color") ? ColorRGBA.White : new Vector4f(1, 1, 1, 1);
+            case Matrix4 -> new Matrix4f();
+            case Texture2D -> new Texture2D(new Image(Image.Format.RGBA8, 1, 1, BufferUtils.createByteBuffer(4), ColorSpace.Linear));
+            default -> null;
+        };
+        if (value == null) {
+            return false;
+        }
+        if (value instanceof Texture2D texture) {
+            m.setTexture(p.getName(), texture);
+        } else {
+            m.setParam(p.getName(), p.getVarType(), value);
+        }
+        return true;
+    }
+
+    private void compile(Material m) {
+        Geometry box = new Geometry("box", new Box(1, 1, 1));
+        box.setMaterial(m);
+        box.addLight(new AmbientLight());
+        box.addLight(new PointLight(Vector3f.UNIT_Y, 10));
+        box.updateGeometricState();
+        app.getRenderManager().setCamera(app.getCamera(), false);
+        m.preload(app.getRenderManager(), box);
+    }
+
+    /** Every text there could be. */
+    public static final class NumberedTexts extends ListResourceBundle {
+
+        @Override
+        protected Object[][] getContents() {
+            Object[][] texts = new Object[4000][];
+            for (int i = 0; i < texts.length; i++) {
+                texts[i] = new Object[]{String.valueOf(i), "Text " + i};
+            }
+            return texts;
+        }
+    }
+
+    /** Stands in for the converted pictures and fonts. */
+    public static final class Placeholders implements AssetLocator {
+
+        @Override
+        public void setRootPath(String rootPath) {
+        }
+
+        @Override
+        public AssetInfo locate(AssetManager manager, AssetKey key) {
+            String name = key.getName();
+            byte[] data;
+            try {
+                if (name.endsWith(".fnt")) {
+                    try (InputStream in = CheckActivity.class.getResourceAsStream("/Interface/Fonts/Default.fnt")) {
+                        data = in.readAllBytes();
+                    }
+                } else if (name.endsWith(".png")) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    ImageIO.write(new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB), "png", out);
+                    data = out.toByteArray();
+                } else {
+                    return null;
+                }
+            } catch (IOException e) {
+                return null;
+            }
+            return new AssetInfo(manager, key) {
+                @Override
+                public InputStream openStream() {
+                    return new ByteArrayInputStream(data);
+                }
+            };
+        }
+    }
+}

@@ -18,8 +18,6 @@ android {
         targetSdk 36
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
         versionName "0.1.${versionCode}"
-        // The emulator that tests the builds is a PC
-        ndk { abiFilters(*(findProperty('abis') ?: 'arm64-v8a').split(',')) }
     }
 
     signingConfigs {
@@ -37,6 +35,15 @@ android {
             // The game finds many classes by name, so nothing may be renamed or removed
             minifyEnabled false
             signingConfig signingConfigs.sideload
+            ndk { abiFilters 'arm64-v8a' }
+        }
+        // Tries itself out on an emulator, see CheckActivity
+        check {
+            initWith release
+            ndk {
+                abiFilters.clear()
+                abiFilters 'x86_64'
+            }
         }
     }
 

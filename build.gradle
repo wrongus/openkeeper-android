@@ -1,9 +1,8 @@
 buildscript {
-    // The compiler from Java to Android bytecode, newer than the one in the Android plugin, see README.md
-    if (findProperty('r8')) {
-        repositories { google() }
-        dependencies { classpath "com.android.tools:r8:${findProperty('r8')}" }
-    }
+    // The compiler from Java to Android bytecode. The one in the Android plugin, 8.13, gets a method of
+    // Nifty GUI wrong ("Verifier rejected class ThreadSafeEventService"). Check on Android would notice.
+    repositories { google() }
+    dependencies { classpath 'com.android.tools:r8:9.4.38' }
 }
 plugins {
     id 'com.android.application' version '8.13.0' apply false

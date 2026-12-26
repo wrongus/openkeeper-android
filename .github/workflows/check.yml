@@ -2,38 +2,20 @@ name: Check on Android
 
 on:
   push:
-    branches: [check-on-android]
+    branches: [main, check-on-android]
   workflow_dispatch:
 
 jobs:
-  versions:
-    runs-on: ubuntu-latest
-    outputs:
-      list: ${{ steps.v.outputs.list }}
-    steps:
-      - id: v
-        run: |
-          curl -s https://dl.google.com/dl/android/maven2/com/android/tools/r8/maven-metadata.xml > m.xml
-          grep -oE '<version>[^<]+' m.xml | sed 's/<version>//' | grep -vE 'dev|alpha|beta' | sort -V | tail -60 | tr '\n' ' '
-          grep -oE '<version>[^<]+' m.xml | sed 's/<version>//' | sort -V | tail -5
-          curl -s https://dl.google.com/dl/android/maven2/com/android/tools/build/group-index.xml | grep '<gradle versions' | tr ',' '\n' | grep -vE 'alpha|beta|rc' | tail -12 | tr '\n' ' '
-          LIST=$(grep -oE '<version>[^<]+' m.xml | sed 's/<version>//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | awk -F. '{last[$1"."$2]=$0} END{for(k in last) print last[k]}' | sort -V | tail -4)
-          echo "list=$(echo "8.13.6 $LIST" | tr ' ' '\n' | sort -uV | jq -Rnc '[inputs|select(.!="")]')" >> "$GITHUB_OUTPUT"
-  verify:
-    needs: versions
+  emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        r8: ${{ fromJson(needs.versions.outputs.list) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.14.3' }
-      - run: gradle --no-daemon -q assembleRelease -Pabis=x86_64 -Pr8=${{ matrix.r8 }}
+      - run: gradle --no-daemon -q assembleCheck
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -42,5 +24,6 @@ jobs:
           api-level: 36
           arch: x86_64
           target: google_apis
+          ram-size: 4096M
           disable-animations: true
-          script: sh tools/verify.sh
+          script: sh tools/check.sh
