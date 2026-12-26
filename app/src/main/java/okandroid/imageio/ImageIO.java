@@ -71,6 +71,18 @@ public final class ImageIO {
         return true;
     }
 
+    public static boolean write(BufferedImage image, String format, java.io.File file) throws IOException {
+        try (OutputStream out = new java.io.BufferedOutputStream(new java.io.FileOutputStream(file))) {
+            return write(image, format, out);
+        }
+    }
+
+    public static BufferedImage read(java.io.File file) throws IOException {
+        try (InputStream in = new java.io.BufferedInputStream(new java.io.FileInputStream(file))) {
+            return read(in);
+        }
+    }
+
     private static void chunk(OutputStream out, String type, byte[] data) throws IOException {
         byte[] name = type.getBytes(StandardCharsets.US_ASCII);
         CRC32 crc = new CRC32();

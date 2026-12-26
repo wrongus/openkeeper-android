@@ -20,9 +20,10 @@ public final class OpenKeeperApp extends Application {
         AppDirs.init(getFilesDir(), (int) Math.round(memory.totalMem / 1024d / 1024d / 1024d));
 
         // The game runs in its own process, each writes its own log
-        boolean game = getProcessName().endsWith(":game");
+        String process = getProcessName();
+        String log = process.contains(":") ? process.substring(process.indexOf(':') + 1) : "setup";
         try {
-            Logs.open(new File(getFilesDir(), game ? "game.log" : "setup.log"));
+            Logs.open(new File(getFilesDir(), log + ".log"));
         } catch (IOException e) {
             android.util.Log.w("OpenKeeper", "No log file", e);
         }

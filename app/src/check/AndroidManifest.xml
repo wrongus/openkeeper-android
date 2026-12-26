@@ -4,5 +4,7 @@
         <activity android:name="okandroid.app.CheckActivity" android:exported="true" android:process=":game"
             android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity android:name="okandroid.app.TestsActivity" android:exported="true" android:process=":tests"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
     </application>
 </manifest>

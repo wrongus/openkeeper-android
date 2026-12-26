@@ -206,7 +206,53 @@ def patch_loading_state(t):
     return t[:a] + "            // The rest happens in update()\n            loaded = true;\n" + t[b:]
 
 
+def patch_portal_effects(t):
+    """Zay-ES looks up the container's type parameter, and on Android an array there isn't a Class"""
+    w = "PortalEffectState.java"
+    t = replace(t, "    private final class CreatureEntranceContainer extends EntityContainer<double[]> {",
+                "    private static final class LastEntrance {\n        double time = Double.NaN;\n    }\n\n"
+                "    private final class CreatureEntranceContainer extends EntityContainer<LastEntrance> {", w)
+    t = replace(t, "protected double[] addObject", "protected LastEntrance addObject", w)
+    t = replace(t, "double[] previous = {Double.NaN};", "LastEntrance previous = new LastEntrance();", w)
+    t = replace(t, "updateObject(double[] previous", "updateObject(LastEntrance previous", w)
+    t = replace(t, "removeObject(double[] previous", "removeObject(LastEntrance previous", w)
+    return t.replace("previous[0]", "previous.time")
+
+
+# Tests of the parts that the port leaves out or replaces
+DROP_TESTS = ["tools/hdtextures/", "game/sound/AudioOutputTest.java", "tools/convert/map/EffectInspectorTest.java",
+              "tools/convert/map/AnimatedTextureFramesTest.java", "tools/convert/map/SpriteEffectPlaybackTest.java",
+              # These make objects without a constructor, with sun.reflect
+              "game/state/MoviePathCaseTest.java", "game/controller/GameControllerPortalGemTest.java"]
+
+
+def port_tests(upstream, out):
+    """OpenKeeper's own tests, for the check build to run them on Android"""
+    source = upstream / "src/test/java"
+    names = []
+    for file in sorted(source.rglob("*.java")):
+        name = file.relative_to(source).as_posix()
+        if any(name.removeprefix(PKG).startswith(d) for d in DROP_TESTS):
+            continue
+        text = file.read_text(encoding="utf-8").replace("\r\n", "\n")
+        for pattern, new in RENAMES:
+            text = re.sub(pattern, new, text)
+        text = text.replace("InvocationHandler.invokeDefault(", "okandroid.app.TestsActivity.invokeDefault(")
+        # On Android rewind() returns a plain Buffer
+        text = re.sub(r"\(\(FloatBuffer\) (.+)\)\.duplicate\(\)\.rewind\(\)\.get\(",
+                      r"((FloatBuffer) ((FloatBuffer) \1).duplicate().rewind()).get(", text)
+        target = out / "tests/java" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        if re.search(r"@(Test|ParameterizedTest|RepeatedTest|TestFactory)\b", text):
+            names.append(name.removesuffix(".java").replace("/", "."))
+    listing = out / "tests/resources/openkeeper-tests.txt"
+    listing.parent.mkdir(parents=True, exist_ok=True)
+    listing.write_text("\n".join(names) + "\n", encoding="utf-8")
+
+
 EDITS = {
+    "view/PortalEffectState.java": patch_portal_effects,
     "game/state/loading/LoadingState.java": patch_loading_state,
     # The loader thread uses the state manager, possibly before initialize() came around to set it
     "game/state/GameClientState.java": lambda t: replace(
@@ -279,6 +325,8 @@ def port(upstream, out):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
     shutil.copytree(HERE / "overlay", out / "java", dirs_exist_ok=True)
+
+    port_tests(upstream, out)
 
     shutil.copytree(upstream / "assets", out / "resources", ignore=shutil.ignore_patterns("Converted", "*.java"))
     for name, edit in ASSET_EDITS.items():
