@@ -41,7 +41,7 @@ for i in $(seq 240); do
     grep -q 'FINISHED tests' tests.log && break
     adb shell pidof $P:tests > /dev/null || break
 done
-echo "=== tests"; cut -c1-400 tests.log | grep -v "^DEBUG"; echo "last: $(grep "^DEBUG" tests.log | tail -1), $(grep -c "^DEBUG" tests.log) classes"; tail -c 3000 tests.log
+echo "=== tests"; cut -c1-400 tests.log | grep -v "^DEBUG"; echo "last: $(grep "^DEBUG" tests.log | tail -1), $(grep -c "^DEBUG" tests.log) classes"
 echo "=== test crashes"; adb logcat -d -b crash | tail -60
 echo "=== end"
-[ ! -s rejected.txt ] && grep -q 'FINISHED with 0 failures' game.log
+[ ! -s rejected.txt ] && grep -q 'FINISHED with 0 failures' game.log && grep -q 'FINISHED tests, .* passed, 0 failed' tests.log
