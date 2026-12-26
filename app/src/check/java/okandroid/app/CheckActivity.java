@@ -59,6 +59,7 @@ public final class CheckActivity extends GameActivity {
     private final ArrayDeque<Named> steps = new ArrayDeque<>();
     private int frame;
     private int failures;
+    private String last;
     private String current = "frames";
 
     @Override
@@ -102,7 +103,13 @@ public final class CheckActivity extends GameActivity {
             gamma.setEffect(toniarts.openkeeper.tools.convert.map.Creature.GammaEffect.VAMPIRE_RED);
             app.getViewPort().addProcessor(gamma);
         });
-        add("in-game interface again", () -> nifty.gotoScreen("hud"));
+        add("in-game interface again", () -> {
+            app.getGuiNode().detachAllChildren(); // The title screen would cover it
+            nifty.gotoScreen("hud");
+        });
+        for (int i = 0; i < 6; i++) {
+            add("wait", () -> { });
+        }
         add("done", () -> Logs.write(Logger.Level.INFO, "Check", "FINISHED with " + failures + " failures", null));
     }
 
@@ -112,7 +119,8 @@ public final class CheckActivity extends GameActivity {
         ArrayDeque<Named> more = new ArrayDeque<>();
         for (String screen : nifty.getAllScreensName()) {
             // These show maps or a lobby, which take real game files
-            if (!seen.contains(screen) && !screen.equals("multiplayerLocal") && !screen.endsWith("MapSelect")) {
+            if (!seen.contains(screen) && !screen.endsWith("MapSelect")
+                    && !List.of("multiplayer", "multiplayerLocal", "skirmishLobby", "selectCampaignLevel", "briefing", "debriefing").contains(screen)) {
                 seen.add(screen);
                 more.add(new Named("screen " + screen, () -> nifty.gotoScreen(screen)));
             }
@@ -138,6 +146,10 @@ public final class CheckActivity extends GameActivity {
 
     private void fail(String name, Throwable e) {
         failures++;
+        if (e.toString().equals(last)) {
+            return;
+        }
+        last = e.toString();
         Logs.write(Logger.Level.ERROR, "Check", "FAILED: " + name, e);
     }
 
@@ -289,13 +301,18 @@ public final class CheckActivity extends GameActivity {
             String name = key.getName();
             byte[] data;
             try {
-                if (name.endsWith(".fnt")) {
-                    try (InputStream in = CheckActivity.class.getResourceAsStream("/Interface/Fonts/Default.fnt")) {
+                if (name.endsWith(".fnt") || name.endsWith("Default.png")) {
+                    try (InputStream in = CheckActivity.class.getResourceAsStream(
+                            "/Interface/Fonts/Default" + name.substring(name.length() - 4))) {
                         data = in.readAllBytes();
                     }
                 } else if (name.endsWith(".png")) {
                     ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    ImageIO.write(new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB), "png", out);
+                    BufferedImage picture = new BufferedImage(256, 256, BufferedImage.TYPE_INT_RGB);
+                    for (int i = 0; i < 256 * 256; i++) {
+                        picture.setRGB(i % 256, i / 256, 0x503010 + (i / 16 % 16) * 0x0A0A05);
+                    }
+                    ImageIO.write(picture, "png", out);
                     data = out.toByteArray();
                 } else {
                     return null;
