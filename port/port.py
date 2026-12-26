@@ -251,7 +251,23 @@ def port_tests(upstream, out):
     listing.write_text("\n".join(names) + "\n", encoding="utf-8")
 
 
+def patch_end_game(t):
+    """The on-screen button for the space key shows up when the game waits for it"""
+    t = replace(t, "public final class EndGameState", "public class EndGameState", "EndGameState")
+    return replace(t, "    @Override\n    public void cleanup() {",
+                   "    /** The level is over, and the game waits for the space key */\n"
+                   "    public boolean isWaitingForSpace() {\n        return reapers != null && levelEndShown;\n    }\n\n"
+                   "    @Override\n    public void cleanup() {", "EndGameState")
+
+
 EDITS = {
+    "game/state/EndGameState.java": patch_end_game,
+    # Playing on after the end leaves this state behind, and the next level's menu would offer a debriefing
+    "game/state/PlayerState.java": lambda t: replace(
+        t, "        GameResult result = new GameResult();\n",
+        "        EndGameState ended = stateManager.getState(EndGameState.class);\n"
+        "        if (ended != null) {\n            stateManager.detach(ended);\n        }\n"
+        "        GameResult result = new GameResult();\n", "PlayerState"),
     "view/PortalEffectState.java": patch_portal_effects,
     "game/state/loading/LoadingState.java": patch_loading_state,
     # The loader thread uses the state manager, possibly before initialize() came around to set it

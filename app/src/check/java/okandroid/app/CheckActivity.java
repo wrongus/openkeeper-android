@@ -6,6 +6,10 @@ import com.jme3.asset.AssetInfo;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetLocator;
 import com.jme3.asset.AssetManager;
+import android.view.View;
+import com.jme3.input.KeyInput;
+import com.jme3.input.controls.ActionListener;
+import com.jme3.input.controls.KeyTrigger;
 import com.jme3.light.AmbientLight;
 import com.jme3.light.PointLight;
 import com.jme3.material.MatParam;
@@ -41,6 +45,7 @@ import okandroid.sound.AudioFormat;
 import okandroid.sound.SourceDataLine;
 import toniarts.openkeeper.game.network.NetworkClient;
 import toniarts.openkeeper.game.network.NetworkServer;
+import toniarts.openkeeper.game.state.EndGameState;
 import toniarts.openkeeper.game.state.MainMenuState;
 import toniarts.openkeeper.game.state.PlayerScreenController;
 import toniarts.openkeeper.game.state.loading.SingleBarLoadingState;
@@ -106,6 +111,7 @@ public final class CheckActivity extends GameActivity {
             gamma.setEffect(toniarts.openkeeper.tools.convert.map.Creature.GammaEffect.VAMPIRE_RED);
             app.getViewPort().addProcessor(gamma);
         });
+        levelEnd();
         add("main menu again", () -> {
             app.getGuiNode().detachAllChildren(); // The title screen would cover it
             nifty.gotoScreen("start");
@@ -211,6 +217,57 @@ public final class CheckActivity extends GameActivity {
         add("loading screen's order", () -> {
             if (!loadingDone || !loadingProblems.isEmpty()) {
                 throw new IllegalStateException("done: " + loadingDone + ", problems: " + loadingProblems);
+            }
+        });
+    }
+
+    private volatile boolean spacePressed;
+
+    /** The end of a level asks for the space key, so there has to be a button for it. */
+    private void levelEnd() {
+        EndGameState end = new EndGameState(null) {
+            @Override
+            public void initialize(com.jme3.app.state.AppStateManager stateManager, com.jme3.app.Application app) {
+            }
+
+            @Override
+            public boolean isInitialized() {
+                return true;
+            }
+
+            @Override
+            public boolean isWaitingForSpace() {
+                return true;
+            }
+
+            @Override
+            public void update(float tpf) {
+            }
+
+            @Override
+            public void cleanup() {
+            }
+        };
+        add("level end", () -> {
+            app.getInputManager().addMapping("check space", new KeyTrigger(KeyInput.KEY_SPACE));
+            app.getInputManager().addListener((ActionListener) (name, pressed, tpf) -> spacePressed |= pressed, "check space");
+            app.getStateManager().attach(end);
+        });
+        add("wait", () -> Thread.sleep(1000));
+        add("wait", () -> Thread.sleep(1000));
+        add("press the debriefing button", () -> runOnUiThread(() -> {
+            ArrayList<View> found = new ArrayList<>();
+            getWindow().getDecorView().findViewsWithText(found, "Debriefing", View.FIND_VIEWS_WITH_TEXT);
+            if (found.size() == 1 && found.get(0).isShown()) {
+                found.get(0).performClick();
+            }
+        }));
+        add("wait", () -> Thread.sleep(1000));
+        add("wait", () -> { });
+        add("debriefing button presses space", () -> {
+            app.getStateManager().detach(end);
+            if (!spacePressed) {
+                throw new IllegalStateException("The space key did not arrive");
             }
         });
     }

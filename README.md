@@ -37,6 +37,7 @@ Every build installs over the last one and keeps the converted game.
 | Pinch / twist | Zoom / turn |
 | **Move / Dig** button | Switches what one finger does when it drags |
 | **Cancel** button | Puts the picked room, spell or trap away |
+| **Debriefing** button | Shows up when a level is over and the game says to press Space |
 | Back gesture | Game menu, or skip a movie |
 
 | Inside a creature | |

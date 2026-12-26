@@ -31,6 +31,7 @@ final class ControlsView extends FrameLayout {
     private final TextView cancel;
     private final FrameLayout possession;
     private final Stick stick;
+    private final TextView debriefing;
     private boolean dragSelects;
 
     ControlsView(Context context, GestureMouseInput input, TouchBridge bridge) {
@@ -99,8 +100,15 @@ final class ControlsView extends FrameLayout {
                 Gravity.END | Gravity.CENTER_VERTICAL));
         addView(possession, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
+        debriefing = button("Debriefing", 150, 52);
+        debriefing.setOnClickListener(v -> input.postKeyPress(KeyInput.KEY_SPACE));
+        LayoutParams debriefingPlace = new LayoutParams(dp(150), dp(52), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        debriefingPlace.bottomMargin = dp(72);
+        addView(debriefing, debriefingPlace);
+
         map.setVisibility(GONE);
         possession.setVisibility(GONE);
+        debriefing.setVisibility(GONE);
     }
 
     private final Runnable poll = new Runnable() {
@@ -130,6 +138,7 @@ final class ControlsView extends FrameLayout {
         if (mode != TouchGestures.Mode.POSSESSION && possession.getVisibility() == VISIBLE) {
             stick.release();
         }
+        debriefing.setVisibility(bridge.isLevelEnded() ? VISIBLE : GONE);
         possession.setVisibility(mode == TouchGestures.Mode.POSSESSION ? VISIBLE : GONE);
     }
 
