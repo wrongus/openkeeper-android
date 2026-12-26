@@ -165,6 +165,7 @@ public final class CheckActivity extends GameActivity {
     @Override
     public void update() {
         try {
+            bridge.refresh(); // Like the real game does, the on-screen buttons follow it
             app.update();
         } catch (Throwable e) {
             fail("frame after " + current, e);
