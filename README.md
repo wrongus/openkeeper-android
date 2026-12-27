@@ -11,11 +11,7 @@ OpenKeeper itself is also unfinished, so parts of the original game are missing 
 
 ## Get the APK
 
-1. Put this folder's contents in a GitHub repository.
-2. Open the repository's **Actions** tab. "Build APK" starts by itself after each push.
-3. When it is done, open **Releases** on your phone and tap the `.apk` file. Android asks once
-   whether your browser may install apps.
-
+Download the latest APK from the Releases page.
 Every build installs over the last one and keeps the converted game.
 
 ## Bring in the game
