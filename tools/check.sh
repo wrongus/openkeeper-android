@@ -1,7 +1,9 @@
 # Runs on an emulator: Android checks every class of the app, then CheckActivity tries out the game
 P=org.openkeeper.android
 shot() { # Prints the screen into the log, as a small picture
-    adb exec-out screencap -p > "$1.png"
+    if ! timeout 60 adb exec-out screencap -p > "$1.png" || [ ! -s "$1.png" ]; then
+        echo "=== the emulator is gone, at $1"; tail -30 /tmp/android-runner/*.log 2>/dev/null; exit 1
+    fi
     python3 -c "import PIL" 2>/dev/null || pip install -q pillow --break-system-packages
     python3 -c "from PIL import Image; Image.open('$1.png').convert('RGB').resize((1000, 1000 * Image.open('$1.png').height // Image.open('$1.png').width)).save('$1.jpg', quality=70)"
     echo "SHOT $1 $(base64 -w0 "$1.jpg")"
@@ -26,7 +28,30 @@ for i in 1 2 3; do # The updates need the network, which may take a while here
     adb shell am start -W -n $P/okandroid.app.SetupActivity > /dev/null; sleep 8
 done
 shot start
+look() { # The same in other states
+    adb shell am force-stop $P; adb shell am start -n $P/okandroid.app.LookActivity --es show "$1" $2 > /dev/null; sleep 8
+}
+look map; shot look-map
+look possession; shot look-possession
+adb shell mkdir -p "/data/data/$P/files/dk2"; adb shell chmod 777 "/data/data/$P/files/dk2"
+look working; shot look-working
+look update; shot look-update
+look update; for i in 1 2 3; do # With real swipes, too
+    timeout 30 adb shell input swipe 160 500 160 420 400; timeout 30 adb shell input swipe 160 500 160 150 300
+    timeout 30 adb shell input swipe 160 200 160 500 300; timeout 30 adb shell input swipe 160 200 160 500 200
+done; sleep 2; shot swiped
+look update "--ei scroll 75"; shot look-scrolled
+look update "--ei scroll 165"; shot look-middle
+look update "--ei scroll 900"; shot look-end
+adb shell rm -r "/data/data/$P/files/dk2"
 adb shell am force-stop $P
+if [ -n "$ONLY_LOOK" ]; then
+    adb shell wm size; adb shell wm density
+    adb shell settings put global animator_duration_scale 1
+    look working; shot moving1; sleep 1; shot moving2
+    adb logcat -d -b crash | head -40
+fi
+[ -n "$ONLY_LOOK" ] && { adb logcat -d -b crash | head -60; exit 0; }
 adb shell am start -n $P/okandroid.app.CheckActivity > /dev/null
 for i in $(seq 70); do
     sleep 4

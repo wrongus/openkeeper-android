@@ -4,8 +4,8 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -20,9 +20,6 @@ import toniarts.openkeeper.view.TouchBridge;
 /** The buttons drawn over the game. Touches that miss them go to the game. */
 @SuppressLint({"ViewConstructor", "ClickableViewAccessibility"})
 final class ControlsView extends FrameLayout {
-
-    private static final int GOLD = 0xFFE8C36A;
-    private static final int BACKGROUND = 0xB0201810;
 
     private final GestureMouseInput input;
     private final TouchBridge bridge;
@@ -43,21 +40,21 @@ final class ControlsView extends FrameLayout {
 
         map = new LinearLayout(context);
         map.setOrientation(LinearLayout.VERTICAL);
-        drag = button("Move", 60, 44);
+        drag = button("Move", StoneDrawable.Kind.GLASS);
         drag.setOnClickListener(v -> {
             dragSelects = !dragSelects;
             bridge.setDragSelects(dragSelects);
             drag.setText(dragSelects ? "Dig" : "Move");
-            paint(drag, dragSelects);
+            light(drag, dragSelects);
         });
         drag.setContentDescription("Switch one finger between moving the map and marking tiles to dig");
-        cancel = button("Cancel", 60, 44);
+        cancel = button("Cancel", StoneDrawable.Kind.GLASS);
         cancel.setOnClickListener(v -> {
             input.postButton(TouchGestures.Output.RIGHT, true);
             input.postButton(TouchGestures.Output.RIGHT, false);
         });
-        map.addView(drag, spaced(60, 44));
-        map.addView(cancel, spaced(60, 44));
+        map.addView(drag, spaced(68, 46));
+        map.addView(cancel, spaced(68, 46));
         addView(map, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL));
 
         possession = new FrameLayout(context);
@@ -69,7 +66,7 @@ final class ControlsView extends FrameLayout {
         LinearLayout right = new LinearLayout(context);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setGravity(Gravity.END);
-        TextView leave = button("Leave", 72, 44);
+        TextView leave = button("Leave", StoneDrawable.Kind.GLASS);
         leave.setOnClickListener(v -> {
             input.postButton(TouchGestures.Output.RIGHT, true);
             input.postButton(TouchGestures.Output.RIGHT, false);
@@ -80,20 +77,23 @@ final class ControlsView extends FrameLayout {
         String[] names = {"Fight", "Spell 1", "Spell 2", "Spell 3"};
         for (int i = 0; i < keys.length; i++) {
             int key = keys[i];
-            TextView action = button(names[i], 60, 40);
+            TextView action = button(names[i], StoneDrawable.Kind.GLASS);
             action.setOnClickListener(v -> input.postKeyPress(key));
-            actions.addView(action, spaced(60, 40));
+            actions.addView(action, spaced(66, 44));
         }
-        right.addView(actions);
-        TextView attack = button("Attack", 92, 92);
+        // Without this it gets only as wide as the attack button, and the spells end up off the screen
+        right.addView(actions, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        TextView attack = button("Attack", StoneDrawable.Kind.EMBER);
+        attack.setBackground(new StoneDrawable(StoneDrawable.Kind.EMBER, getResources().getDisplayMetrics().density, true));
+        attack.setTextSize(21);
         attack.setOnTouchListener((v, e) -> {
             int action = e.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 input.postButton(TouchGestures.Output.LEFT, true);
-                paint(attack, true);
+                attack.setPressed(true);
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 input.postButton(TouchGestures.Output.LEFT, false);
-                paint(attack, false);
+                attack.setPressed(false);
             }
             return true;
         });
@@ -102,9 +102,10 @@ final class ControlsView extends FrameLayout {
                 Gravity.END | Gravity.CENTER_VERTICAL));
         addView(possession, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        debriefing = button("Debriefing", 150, 52);
+        debriefing = button("Debriefing", StoneDrawable.Kind.EMBER);
+        debriefing.setTextSize(21);
         debriefing.setOnClickListener(v -> input.postKeyPress(KeyInput.KEY_SPACE));
-        LayoutParams debriefingPlace = new LayoutParams(dp(150), dp(52), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        LayoutParams debriefingPlace = new LayoutParams(dp(180), dp(56), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
         debriefingPlace.bottomMargin = dp(72);
         addView(debriefing, debriefingPlace);
         addView(pointer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -150,7 +151,7 @@ final class ControlsView extends FrameLayout {
         possession.setVisibility(mode == TouchGestures.Mode.POSSESSION && !pad ? VISIBLE : GONE);
     }
 
-    private int dp(int value) {
+    private int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
@@ -160,23 +161,21 @@ final class ControlsView extends FrameLayout {
         return p;
     }
 
-    private TextView button(String label, int width, int height) {
+    private TextView button(String label, StoneDrawable.Kind kind) {
         TextView view = new TextView(getContext());
         view.setText(label);
-        view.setTextSize(13);
-        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setTextSize(17);
+        view.setTypeface(Look.title(getContext()));
         view.setGravity(Gravity.CENTER);
-        paint(view, false);
+        view.setBackground(new StoneDrawable(kind, getResources().getDisplayMetrics().density));
+        light(view, false);
         return view;
     }
 
-    private void paint(TextView view, boolean on) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(on ? GOLD : BACKGROUND);
-        shape.setStroke(dp(1), GOLD);
-        shape.setCornerRadius(dp(10));
-        view.setBackground(shape);
-        view.setTextColor(on ? 0xFF201810 : GOLD);
+    private void light(TextView view, boolean on) {
+        view.setActivated(on);
+        view.setTextColor(on ? Look.ROCK : 0xFFFFE3A6);
+        view.setShadowLayer(on ? 0 : dp(2), 0, dp(1), 0xE0000000);
     }
 
     /** Walks the possessed creature: the W, A, S and D keys, and Shift at the rim to run. */
@@ -241,16 +240,31 @@ final class ControlsView extends FrameLayout {
         @Override
         protected void onDraw(Canvas canvas) {
             float r = getWidth() / 2f;
+            paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0x60201810);
+            paint.setColor(0x80140F0C);
             canvas.drawCircle(r, r, r - dp(2), paint);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(2));
-            paint.setColor(GOLD);
-            canvas.drawCircle(r, r, r - dp(2), paint);
+            paint.setStrokeWidth(dp(7));
+            paint.setColor(0xC03A2F29);
+            canvas.drawCircle(r, r, r - dp(5), paint);
+            paint.setStrokeWidth(dp(1));
+            paint.setColor(down[4] ? Look.FLAME : Look.GOLD);
+            canvas.drawCircle(r, r, r - dp(1), paint);
+            canvas.drawCircle(r, r, r - dp(9), paint);
+            // An ember to push around, that glows up when running
+            float cx = r + x * r * 0.6f;
+            float cy = r + y * r * 0.6f;
+            float size = r * 0.33f;
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(down[4] ? 0xFFFFFFFF : GOLD);
-            canvas.drawCircle(r + x * r * 0.6f, r + y * r * 0.6f, r * 0.33f, paint);
+            paint.setShader(new RadialGradient(cx, cy - size * 0.35f, size * 1.35f,
+                    down[4] ? new int[]{0xFFFFF1C4, 0xFFFFA036, 0xFFB5321A} : new int[]{0xFFFFB04A, 0xFFB5321A, 0xFF4A0E08}, null, Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, size, paint);
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.5f));
+            paint.setColor(Look.GOLD);
+            canvas.drawCircle(cx, cy, size, paint);
         }
     }
 }

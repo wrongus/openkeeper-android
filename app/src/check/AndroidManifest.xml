@@ -2,9 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity android:name="okandroid.app.CheckActivity" android:exported="true" android:process=":game"
-            android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+            android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
         <activity android:name="okandroid.app.TestsActivity" android:exported="true" android:process=":tests"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <activity android:name="okandroid.app.LookActivity" android:exported="true" />
     </application>
 </manifest>

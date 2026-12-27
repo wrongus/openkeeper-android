@@ -6,17 +6,19 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.graphics.Typeface;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
@@ -35,6 +37,36 @@ public final class SetupActivity extends Activity {
     private static final int[] HEIGHTS = {600, 720, 900};
     private static final String[] HEIGHT_NAMES = {"Large", "Medium", "Small"};
 
+    private static final String[][] TOUCH = {
+        {"Tap", "Pick up, dig, place, press"},
+        {"Two-finger tap", "Slap, drop, cancel"},
+        {"Drag", "Move the map"},
+        {"Hold, then drag", "Mark an area to dig"},
+        {"Pinch", "Zoom"},
+        {"Twist", "Turn the view"},
+        {"Swipe back", "Game menu, skip a movie"}};
+    private static final String[][] CONTROLLER = {
+        {"In the dungeon"},
+        {"Left stick", "Move the map"},
+        {"Right stick", "Move the hand"},
+        {"A", "Pick up, dig, place. Hold it to mark an area"},
+        {"B", "Slap, drop, cancel"},
+        {"X", "Go to your dungeon heart"},
+        {"Y", "Full map"},
+        {"LB, RB", "Turn the view"},
+        {"LT, RT", "Zoom out, in"},
+        {"D-pad", "Move the hand slowly"},
+        {"Left stick click", "Go to the next fight"},
+        {"Right stick click", "Center the hand"},
+        {"Start", "Game menu"},
+        {"Inside a creature"},
+        {"Left stick", "Walk"},
+        {"Right stick", "Look around"},
+        {"RT or A", "Attack"},
+        {"LT", "Run"},
+        {"LB, RB or D-pad", "Choose the attack"},
+        {"B", "Leave"}};
+
     /** Survives the activity being recreated, e.g. when the phone folds */
     private static volatile boolean working;
     private static volatile String message = "";
@@ -49,7 +81,9 @@ public final class SetupActivity extends Activity {
 
     private SharedPreferences settings;
     private TextView status;
-    private ProgressBar bar;
+    private LavaBar bar;
+    private LinearLayout column;
+    private LinearLayout files;
     private Button play;
     private Button folder;
     private Button zip;
@@ -66,33 +100,58 @@ public final class SetupActivity extends Activity {
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(24);
-        page.setPadding(pad, pad, pad, pad);
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
+        page.setBackground(new DungeonWall(getResources().getDisplayMetrics().density));
+        page.setClipChildren(false); // The torches light up more than their own place
+        page.addView(new TorchView(this), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(188)));
 
-        TextView title = text("OpenKeeper", 28);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        page.addView(title);
-        status = text("", 16);
-        page.addView(status);
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        page.addView(bar);
-        play = button("Play", v -> play());
-        page.addView(play);
-        update = button("", v -> download());
-        page.addView(update);
-        folder = button("Choose game folder", v -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER));
-        page.addView(folder);
-        zip = button("Choose zip file", v -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+        column = new LinearLayout(this) {
+            @Override
+            protected void onMeasure(int width, int height) {
+                // Lines get too long to read on the unfolded or turned phone
+                super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(dp(520), MeasureSpec.getSize(width)), MeasureSpec.EXACTLY), height);
+            }
+        };
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(20), 0, dp(20), dp(28));
+        page.addView(column);
+
+        status = text("", 19, Look.PARCHMENT);
+        status.setGravity(Gravity.CENTER_HORIZONTAL);
+        status.setShadowLayer(dp(3), 0, dp(1), 0xFF000000);
+        column.addView(status, below(0));
+        bar = new LavaBar(this);
+        LinearLayout.LayoutParams barPlace = below(8);
+        barPlace.height = dp(18);
+        column.addView(bar, barPlace);
+        play = button("Play", StoneDrawable.Kind.EMBER, v -> play());
+        play.setTextSize(30);
+        play.setMinHeight(dp(72));
+        column.addView(play, below(12));
+        update = button("", StoneDrawable.Kind.STONE, v -> download());
+        update.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_enabled}, {}}, new int[]{Look.FLAME, 0x80BCA988}));
+        column.addView(update, below(10));
+
+        files = section("Game files");
+        folder = button("Choose game folder", StoneDrawable.Kind.STONE, v -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER));
+        files.addView(folder, below(8));
+        zip = button("Choose zip file", StoneDrawable.Kind.STONE, v -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_ZIP));
-        page.addView(zip);
+        files.addView(zip, below(8));
+        column.addView(files, below(18));
 
+        LinearLayout options = section("Options");
         movies = new CheckBox(this);
         movies.setText("Play the intro movies");
+        movies.setTypeface(Look.body(this));
+        movies.setTextSize(18);
+        movies.setTextColor(Look.PARCHMENT);
+        movies.setButtonTintList(ColorStateList.valueOf(Look.GOLD));
+        movies.setMinHeight(dp(48));
         movies.setChecked(settings.getBoolean("movies", true));
         movies.setOnCheckedChangeListener((v, on) -> settings.edit().putBoolean("movies", on).apply());
-        page.addView(movies);
-
-        page.addView(text("Size of the game's buttons and text", 16));
+        options.addView(movies, below(4));
+        options.addView(text("Size of the game's buttons and text", 18, Look.PARCHMENT), below(8));
         RadioGroup sizes = new RadioGroup(this);
         sizes.setOrientation(LinearLayout.HORIZONTAL);
         int height = settings.getInt("height", 720);
@@ -100,38 +159,57 @@ public final class SetupActivity extends Activity {
             RadioButton size = new RadioButton(this);
             size.setId(View.generateViewId());
             size.setText(HEIGHT_NAMES[i]);
-            sizes.addView(size);
+            size.setButtonDrawable(null);
+            size.setGravity(Gravity.CENTER);
+            size.setTypeface(Look.title(this));
+            size.setTextSize(19);
+            size.setMinHeight(dp(48));
+            size.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{Look.ROCK, Look.PARCHMENT}));
+            size.setBackground(stone(StoneDrawable.Kind.STONE));
+            RadioGroup.LayoutParams place = new RadioGroup.LayoutParams(0, RadioGroup.LayoutParams.WRAP_CONTENT, 1);
+            place.leftMargin = i == 0 ? 0 : dp(8);
+            sizes.addView(size, place);
             if (HEIGHTS[i] == height) {
                 sizes.check(size.getId());
             }
             int value = HEIGHTS[i];
             size.setOnClickListener(v -> settings.edit().putInt("height", value).apply());
         }
-        page.addView(sizes);
-        page.addView(button("Share log files", v -> shareLogs()));
-        check = button("Check for updates", v -> checkForUpdates());
-        page.addView(check);
-        version = text("", 14);
-        page.addView(version);
-        page.addView(text("In the dungeon: tap to click, tap with two fingers to right-click, drag to move the map, "
-                + "pinch to zoom, twist to turn. Hold, then drag, to mark an area for digging. "
-                + "Swipe back for the game menu.", 14));
-        page.addView(text("With a controller: left stick moves the map, right stick moves the hand. "
-                + "A picks up, digs and places (hold it to mark an area), B slaps, drops and cancels. "
-                + "Triggers zoom, LB and RB turn. X goes to your dungeon heart, Y opens the map, "
-                + "L3 goes to the next fight, R3 centers the hand. Start opens the game menu.\n"
-                + "Inside a creature: left stick walks, LT runs, right stick looks, RT or A attacks, "
-                + "LB and RB or the D-pad choose the attack, B leaves.", 14));
+        options.addView(sizes, below(6));
+        column.addView(options, below(18));
+
+        LinearLayout controls = section("Controls");
+        fold(controls, "Touch", TOUCH);
+        fold(controls, "Controller", CONTROLLER);
+        column.addView(controls, below(18));
+
+        LinearLayout about = section("Updates and help");
+        version = text("", 17, Look.PARCHMENT_DIM);
+        about.addView(version, below(4));
+        check = button("Check for updates", StoneDrawable.Kind.STONE, v -> checkForUpdates());
+        about.addView(check, below(10));
+        about.addView(button("Share log files", StoneDrawable.Kind.STONE, v -> shareLogs()), below(8));
+        column.addView(about, below(18));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER); // A stone wall does not stretch
         scroll.addView(page);
+        // Keeps the clock readable when text scrolls underneath
+        View shade = new View(this);
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF014100E, 0xC014100E, 0x0014100E}));
+        FrameLayout all = new FrameLayout(this);
+        all.addView(scroll);
+        all.addView(shade, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, 0));
         scroll.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(i.left, i.top, i.right, i.bottom);
+            page.setPadding(i.left, i.top, i.right, i.bottom); // The wall goes on behind the bars
+            shade.getLayoutParams().height = i.top * 5 / 4;
+            shade.requestLayout();
             return insets;
         });
-        setContentView(scroll);
+        setContentView(all);
         if (!working) {
             message = "";
         }
@@ -246,20 +324,91 @@ public final class SetupActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private TextView text(String s, int size) {
+    private LinearLayout.LayoutParams below(int space) {
+        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        place.topMargin = dp(space);
+        return place;
+    }
+
+    private StoneDrawable stone(StoneDrawable.Kind kind) {
+        return new StoneDrawable(kind, getResources().getDisplayMetrics().density);
+    }
+
+    private TextView text(String s, int size, int color) {
         TextView view = new TextView(this);
         view.setText(s);
         view.setTextSize(size);
-        view.setPadding(0, dp(8), 0, dp(8));
+        view.setTextColor(color);
+        view.setTypeface(Look.body(this));
+        view.setLineSpacing(0, 0.84f);
+        view.setFontFeatureSettings("lnum");
         return view;
     }
 
-    private Button button(String s, View.OnClickListener action) {
+    private Button button(String s, StoneDrawable.Kind kind, View.OnClickListener action) {
         Button button = new Button(this);
         button.setText(s);
         button.setAllCaps(false);
+        button.setTypeface(Look.title(this));
+        button.setTextSize(21);
+        button.setLineSpacing(0, 0.84f);
+        button.setFontFeatureSettings("lnum");
+        button.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_enabled}, {}},
+                new int[]{kind == StoneDrawable.Kind.EMBER ? 0xFFFFE7B0 : Look.PARCHMENT, 0x80BCA988}));
+        button.setShadowLayer(dp(2), 0, dp(1), 0xC0000000);
+        button.setBackground(stone(kind));
+        button.setStateListAnimator(null);
+        button.setMinHeight(dp(54));
+        button.setPadding(dp(16), dp(8), dp(16), dp(8));
         button.setOnClickListener(action);
         return button;
+    }
+
+    private LinearLayout section(String name) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(stone(StoneDrawable.Kind.PANEL));
+        panel.setPadding(dp(16), dp(10), dp(16), dp(16));
+        TextView heading = text(name, 24, Look.GOLD);
+        heading.setTypeface(Look.title(this));
+        heading.setAccessibilityHeading(true);
+        panel.addView(heading);
+        return panel;
+    }
+
+    /** A list that opens with a tap: pairs of what to do and what it does, or a heading alone. */
+    private void fold(LinearLayout panel, String name, String[][] rows) {
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(4), dp(4), dp(4), dp(6));
+        for (String[] row : rows) {
+            if (row.length == 1) {
+                TextView heading = text(row[0], 17, Look.FLAME);
+                heading.setTypeface(Look.bold(this));
+                list.addView(heading, below(8));
+                continue;
+            }
+            LinearLayout line = new LinearLayout(this);
+            TextView what = text(row[0], 17, Look.GOLD);
+            what.setTypeface(Look.bold(this));
+            line.addView(what, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2));
+            line.addView(text(row[1], 17, Look.PARCHMENT), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 3));
+            list.addView(line, below(6));
+        }
+        list.setVisibility(View.GONE);
+        Button header = button(name, StoneDrawable.Kind.STONE, null);
+        header.setStateDescription("Closed");
+        header.setOnClickListener(v -> {
+            boolean open = list.getVisibility() != View.VISIBLE;
+            list.setVisibility(open ? View.VISIBLE : View.GONE);
+            header.setActivated(open);
+            header.setTextColor(open ? Look.ROCK : Look.PARCHMENT);
+            header.setShadowLayer(open ? 0 : dp(2), 0, dp(1), 0xC0000000);
+            header.setStateDescription(open ? "Open" : "Closed");
+        });
+        panel.addView(header, below(8));
+        panel.addView(list);
     }
 
     private void pick(Intent intent, int request) {
@@ -329,12 +478,18 @@ public final class SetupActivity extends Activity {
             status.setText(message.isEmpty() ? what : message);
         }
         bar.setVisibility(working ? View.VISIBLE : View.GONE);
-        bar.setIndeterminate(percent < 0);
-        bar.setProgress(Math.max(0, percent));
+        bar.setPercent(percent);
+        play.setVisibility(ready || imported ? View.VISIBLE : View.GONE);
         play.setEnabled(!working && (ready || imported));
+        // Getting the files comes first, but is rarely needed again
+        int place = ready ? column.getChildCount() - 1 : column.indexOfChild(update) + 1;
+        if (column.indexOfChild(files) != place) {
+            column.removeView(files);
+            column.addView(files, place);
+        }
         play.setText(ready || !imported ? "Play" : "Finish converting");
         folder.setEnabled(!working);
-        folder.setText(imported ? "Choose the game folder again" : "Choose game folder");
+        folder.setText(imported ? "Choose another folder" : "Choose game folder");
         zip.setEnabled(!working);
         refreshUpdates();
     }

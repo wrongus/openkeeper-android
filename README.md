@@ -90,4 +90,6 @@ kept out of the repository, before sharing builds with other people.
 
 ## Licence
 
+The letters are [Grenze and Grenze Gotisch](https://github.com/Omnibus-Type) under the SIL Open Font License, see `app/src/main/assets/fonts`.
+
 GPL-3.0 or later, like OpenKeeper. Dungeon Keeper is a trademark of Electronic Arts, which has nothing to do with this.
