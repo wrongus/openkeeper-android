@@ -21,6 +21,11 @@ Every build installs over the last one and keeps the converted game.
 3. In the app, choose the folder or the zip. The files are copied and converted once, which takes several minutes.
    You can delete your copy from the phone afterwards.
 
+## Sideways or upright
+
+Pick how you hold the phone under **Options** on the start screen. Upright, the rooms, spells and creatures are below the map
+instead of next to it, and the view reaches further up and down. It takes effect the next time you press **Play**.
+
 ## Controls
 
 | In the dungeon | |
@@ -82,6 +87,7 @@ Use **Share log files** on the start screen. `game.log` holds the last run, `set
 - `port/port.py` takes OpenKeeper's source at the commit in `upstream.properties`, leaves out the desktop windows,
   and changes the few places Android can't handle. It stops with a message if OpenKeeper changed underneath an edit.
 - `port/overlay` replaces whole OpenKeeper files, and adds the bridge to the touch controls.
+- `port.py` also makes the upright menus and in-game interface out of OpenKeeper's own, see `portrait_hud` and `portrait_menu`.
 - `app/src/main/java/okandroid` has the app itself and stand-ins for Java parts that Android lacks.
 
 - "Check on Android" (`tools/check.sh`) runs the `check` build on an emulator after each push. Android checks all

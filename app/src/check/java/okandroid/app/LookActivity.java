@@ -9,6 +9,7 @@ import java.lang.reflect.Field;
 import java.util.List;
 import okandroid.input.GestureMouseInput;
 import okandroid.input.TouchGestures;
+import toniarts.openkeeper.view.Portrait;
 import toniarts.openkeeper.view.TouchBridge;
 
 /** Shows the app's own screens in states that need game files or an update, for tools/check.sh to take pictures of. */
@@ -35,14 +36,16 @@ public final class LookActivity extends Activity {
                 }
                 return;
             }
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+            boolean portrait = getIntent().getBooleanExtra("portrait", false);
+            Portrait.set(portrait);
+            setRequestedOrientation(portrait ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
             TouchBridge bridge = new TouchBridge();
             set(TouchBridge.class, bridge, "lastMode", "map".equals(show) ? TouchGestures.Mode.MAP : TouchGestures.Mode.POSSESSION);
             set(TouchBridge.class, bridge, "toolActive", true);
             set(TouchBridge.class, bridge, "levelEnded", "map".equals(show));
             FrameLayout all = new FrameLayout(this);
             all.setBackground(new DungeonWall(getResources().getDisplayMetrics().density));
-            all.addView(new ControlsView(this, new GestureMouseInput(bridge, bridge, 10, () -> { }), bridge));
+            all.addView(new ControlsView(this, new GestureMouseInput(bridge, bridge, 10, () -> { }), bridge, 720));
             setContentView(all);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);

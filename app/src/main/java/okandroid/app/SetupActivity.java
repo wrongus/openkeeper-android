@@ -26,6 +26,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.function.IntConsumer;
 import okandroid.log.Logger;
 import okandroid.log.Logs;
 
@@ -151,31 +152,16 @@ public final class SetupActivity extends Activity {
         movies.setChecked(settings.getBoolean("movies", true));
         movies.setOnCheckedChangeListener((v, on) -> settings.edit().putBoolean("movies", on).apply());
         options.addView(movies, below(4));
+        options.addView(text("Hold the phone", 18, Look.PARCHMENT), below(8));
+        options.addView(choice(new String[]{"Sideways", "Upright"}, settings.getBoolean("portrait", false) ? 1 : 0,
+                i -> settings.edit().putBoolean("portrait", i == 1).apply()), below(6));
         options.addView(text("Size of the game's buttons and text", 18, Look.PARCHMENT), below(8));
-        RadioGroup sizes = new RadioGroup(this);
-        sizes.setOrientation(LinearLayout.HORIZONTAL);
         int height = settings.getInt("height", 720);
-        for (int i = 0; i < HEIGHTS.length; i++) {
-            RadioButton size = new RadioButton(this);
-            size.setId(View.generateViewId());
-            size.setText(HEIGHT_NAMES[i]);
-            size.setButtonDrawable(null);
-            size.setGravity(Gravity.CENTER);
-            size.setTypeface(Look.title(this));
-            size.setTextSize(19);
-            size.setMinHeight(dp(48));
-            size.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{Look.ROCK, Look.PARCHMENT}));
-            size.setBackground(stone(StoneDrawable.Kind.STONE));
-            RadioGroup.LayoutParams place = new RadioGroup.LayoutParams(0, RadioGroup.LayoutParams.WRAP_CONTENT, 1);
-            place.leftMargin = i == 0 ? 0 : dp(8);
-            sizes.addView(size, place);
-            if (HEIGHTS[i] == height) {
-                sizes.check(size.getId());
-            }
-            int value = HEIGHTS[i];
-            size.setOnClickListener(v -> settings.edit().putInt("height", value).apply());
+        int size = HEIGHTS.length - 1;
+        while (size > 0 && HEIGHTS[size] != height) {
+            size--;
         }
-        options.addView(sizes, below(6));
+        options.addView(choice(HEIGHT_NAMES, size, i -> settings.edit().putInt("height", HEIGHTS[i]).apply()), below(6));
         column.addView(options, below(18));
 
         LinearLayout controls = section("Controls");
@@ -365,6 +351,32 @@ public final class SetupActivity extends Activity {
         return button;
     }
 
+    private RadioGroup choice(String[] names, int chosen, IntConsumer action) {
+        RadioGroup group = new RadioGroup(this);
+        group.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < names.length; i++) {
+            RadioButton button = new RadioButton(this);
+            button.setId(View.generateViewId());
+            button.setText(names[i]);
+            button.setButtonDrawable(null);
+            button.setGravity(Gravity.CENTER);
+            button.setTypeface(Look.title(this));
+            button.setTextSize(19);
+            button.setMinHeight(dp(48));
+            button.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{Look.ROCK, Look.PARCHMENT}));
+            button.setBackground(stone(StoneDrawable.Kind.STONE));
+            RadioGroup.LayoutParams place = new RadioGroup.LayoutParams(0, RadioGroup.LayoutParams.WRAP_CONTENT, 1);
+            place.leftMargin = i == 0 ? 0 : dp(8);
+            group.addView(button, place);
+            if (i == chosen) {
+                group.check(button.getId());
+            }
+            int index = i;
+            button.setOnClickListener(v -> action.accept(index));
+        }
+        return group;
+    }
+
     private LinearLayout section(String name) {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -501,6 +513,7 @@ public final class SetupActivity extends Activity {
         }
         startActivity(new Intent(this, GameActivity.class)
                 .putExtra("movies", movies.isChecked())
+                .putExtra("portrait", settings.getBoolean("portrait", false))
                 .putExtra("height", settings.getInt("height", 720)));
     }
 

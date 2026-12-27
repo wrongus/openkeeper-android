@@ -2,6 +2,7 @@ package okandroid.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.hardware.input.InputManager;
 import android.opengl.GLSurfaceView;
@@ -38,6 +39,7 @@ import okandroid.input.GestureMouseInput;
 import okandroid.log.Logger;
 import okandroid.log.Logs;
 import toniarts.openkeeper.Main;
+import toniarts.openkeeper.view.Portrait;
 import toniarts.openkeeper.view.TouchBridge;
 
 /**
@@ -45,6 +47,9 @@ import toniarts.openkeeper.view.TouchBridge;
  * game keeps much in static fields and can't start twice in one process.
  */
 public class GameActivity extends Activity implements SystemListener {
+
+    /** The upright interface needs this much, from the top to the bottom, also on a nearly square screen */
+    private static final int LEAST_PORTRAIT_HEIGHT = 1200;
 
     final TouchBridge bridge = new TouchBridge();
     Main app;
@@ -57,13 +62,18 @@ public class GameActivity extends Activity implements SystemListener {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(null);
+        boolean portrait = getIntent().getBooleanExtra("portrait", false);
+        Portrait.set(portrait);
+        if (portrait) { // The manifest says landscape
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         Map<String, String> arguments = new HashMap<>();
         if (!getIntent().getBooleanExtra("movies", true)) {
             arguments.put("nomovies", null);
         }
-        int height = getIntent().getIntExtra("height", 720);
+        int height = getIntent().getIntExtra("height", 720); // Of the screen's short side
 
         try {
             app = Main.create(arguments);
@@ -86,22 +96,21 @@ public class GameActivity extends Activity implements SystemListener {
         android.graphics.Rect screen = getWindowManager().getMaximumWindowMetrics().getBounds();
         int longSide = Math.max(screen.width(), screen.height());
         int shortSide = Math.min(screen.width(), screen.height());
-        view.getHolder().setFixedSize(Math.round((float) longSide * height / shortSide), height);
+        setSize(portrait ? shortSide : longSide, portrait ? longSide : shortSide, height);
 
         // Drawing at a lower resolution than the screen's is faster and makes the interface finger-sized
         view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int w = r - l;
             int h = b - t;
             if (w > 0 && h > 0 && (w != or - ol || h != ob - ot)) {
-                int scaled = Math.min(height, h);
-                v.post(() -> view.getHolder().setFixedSize(Math.round((float) w * scaled / h), scaled));
+                v.post(() -> setSize(w, h, height));
             }
         });
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         root.addView(view);
-        root.addView(new ControlsView(this, input, bridge));
+        root.addView(new ControlsView(this, input, bridge, height));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets i = insets.getInsets(WindowInsets.Type.displayCutout());
             v.setPadding(i.left, i.top, i.right, i.bottom);
@@ -113,6 +122,15 @@ public class GameActivity extends Activity implements SystemListener {
                 () -> input.postKeyPress(KeyInput.KEY_ESCAPE));
         bridge.setTextPrompt((text, then) -> runOnUiThread(() -> askForText(text, then)));
         hideBars();
+    }
+
+    private void setSize(int width, int height, int wantedShortSide) {
+        float scale = (float) wantedShortSide / Math.min(width, height);
+        if (Portrait.isOn()) {
+            scale = Math.max(scale, (float) LEAST_PORTRAIT_HEIGHT / height);
+        }
+        scale = Math.min(1, scale);
+        view.getHolder().setFixedSize(Math.round(width * scale), Math.round(height * scale));
     }
 
     /** The game has no keyboard of its own for its text fields */

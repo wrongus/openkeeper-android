@@ -115,6 +115,8 @@ def patch_main(t):
     a = t.index("        if (debug) {\n            ((GLRenderer)renderer)")
     b = t.index("        // Distribution locator")
     t = t[:a] + "        syncResolution();\n\n" + t[b:]
+    for name in ("MainMenu", "GameHUD"):
+        t = replace(t, f'"/Interface/{name}.xml"', f'toniarts.openkeeper.view.Portrait.layout("{name}")', w)
     # Recording to AVI
     a = t.index("                    // Recording video")
     b = t.index("                    // Nifty\n", a)
@@ -254,6 +256,7 @@ def port_tests(upstream, out):
 def patch_end_game(t):
     """The on-screen button for the space key shows up when the game waits for it"""
     t = replace(t, "public final class EndGameState", "public class EndGameState", "EndGameState")
+    t = replace(t, "FastMath.tan(camera.getFov() * FastMath.DEG_TO_RAD / 2f)", "toniarts.openkeeper.view.Portrait.reach(camera)", "EndGameState")
     return replace(t, "    @Override\n    public void cleanup() {",
                    "    /** The level is over, and the game waits for the space key */\n"
                    "    public boolean isWaitingForSpace() {\n        return reapers != null && levelEndShown;\n    }\n\n"
@@ -472,6 +475,18 @@ def patch_player_screen(t):
                 width("90%");
             }"""),
         ("import de.lessvoid.nifty.controls.listbox.builder.ListBoxBuilder;\n", ""),
+        # The upright interface has a second one
+        ("""        Element panel = hud.findElementById("bottomBackgroundPanel");
+        panel.getRenderer(ImageRenderer.class).getImage().setImageMode(
+                new CompoundImageMode(new FullImageAreaProvider(), new FitHeightRepeatStrategy()));
+""", """        for (String id : new String[]{"bottomBackgroundPanel", "bottomBackgroundPanelTop"}) {
+            Element panel = hud.findElementById(id);
+            if (panel != null) {
+                panel.getRenderer(ImageRenderer.class).getImage().setImageMode(
+                        new CompoundImageMode(new FullImageAreaProvider(), new FitHeightRepeatStrategy()));
+            }
+        }
+"""),
         ("        ListBoxScrollbarControl.enableFor(list);\n    }\n", "        ListBoxScrollbarControl.enableFor(list);\n        return list;\n    }\n"),
         ("    private void buildMainPage(MenuPage page) {", "".join(
             "    public void %s() {\n        savedGames.%s();\n    }\n\n" % names for names in [
@@ -513,7 +528,64 @@ def patch_main_menu_screen(t):
     public void newCampaign() {""", what).replace("    protected void showError(", "    private List<SavedGames.Info> savedGames = List.of();\n\n    protected void showError(", 1)
 
 
+# Holding the phone upright, see overlay/toniarts/openkeeper/view/Portrait.java
+
+def patch_loading_bar(t):
+    """With black above and below the picture, the bar was too low by that much"""
+    height = "(Main.getUserSettings().getAppSettings().getHeight() - imageHeight) / 2"
+    return replace(t, f"imageHeight - ({height} + imageHeight", f"imageHeight + {height} - (imageHeight", "loading bar")
+
+
+def patch_cinematic(t):
+    for fov in ("fov", "entry.getFov()"):
+        t = replace(t, f"cam.setFrustumPerspective({fov},", "cam.setFrustumPerspective(toniarts.openkeeper.view.Portrait.fov("
+                    f"{fov}, toniarts.openkeeper.view.Portrait.OLD_SCREEN, cam),", "Cinematic")
+    return t
+
+
+def patch_movie(t):
+    """Movies fill the screen or get bars at the top and bottom, but not as much of them as here"""
+    t = replace(t, "        boolean squareScreen", "        int screenHeight = height;\n"
+                "        if (toniarts.openkeeper.view.Portrait.isOn()) {\n"
+                "            height = Math.min(height, Math.round(width / toniarts.openkeeper.view.Portrait.OLD_SCREEN));\n        }\n"
+                "        boolean squareScreen", "MovieState")
+    return replace(t, "        movieScreen.setMaterial(", "        movieScreen.setLocalTranslation(0, (screenHeight - height) / 2, 0);\n"
+                   "        movieScreen.setMaterial(", "MovieState")
+
+
+def patch_map_layout(t):
+    """The backdrop has frames painted on it, so all of the full screen map keeps its shape"""
+    what = "MapLayout"
+    t = replace(t, "    private final float scaleY;\n", "    private final float scaleY;\n    private final float top;\n", what)
+    t = replace(t, "        scaleY = screenHeight / REFERENCE_HEIGHT;\n",
+                "        boolean portrait = toniarts.openkeeper.view.Portrait.isOn();\n"
+                "        scaleY = portrait ? Math.min(scaleX, screenHeight / REFERENCE_HEIGHT) : screenHeight / REFERENCE_HEIGHT;\n"
+                "        top = portrait ? (screenHeight - REFERENCE_HEIGHT * scaleY) / 2 : 0;\n", what)
+    return replace(t, "new Rect(x * scaleX, y * scaleY,", "new Rect(x * scaleX, top + y * scaleY,", what)
+
+
+def patch_map_view(t):
+    """Black around the full screen map. Nothing else clears the screen while it is open"""
+    what = "FullscreenMapView"
+    t = replace(t, "    private final Geometry backdrop;\n", "    private final Geometry black;\n    private final Geometry backdrop;\n", what)
+    t = replace(t, "        backdrop = quad(", "        Material dark = new Material(assetManager, \"Common/MatDefs/Misc/Unshaded.j3md\");\n"
+                "        dark.setColor(\"Color\", com.jme3.math.ColorRGBA.Black);\n"
+                "        black = quad(\"Black\", dark, false);\n        backdrop = quad(", what)
+    return replace(t, "        place(backdrop,", "        place(black, new MapLayout.Rect(0, 0, layout.getScreenWidth(), screenHeight), screenHeight);\n"
+                   "        place(backdrop,", what)
+
+
 EDITS = {
+    "game/state/loading/SingleBarLoadingState.java": patch_loading_bar,
+    "game/state/loading/MultiplayerLoadingState.java": patch_loading_bar,
+    "cinematics/Cinematic.java": patch_cinematic,
+    "video/MovieState.java": patch_movie,
+    "view/minimap/MapLayout.java": patch_map_layout,
+    "view/minimap/FullscreenMapView.java": patch_map_view,
+    "view/PlayerCamera.java": lambda t: replace(
+        t, "cam.setFrustumPerspective(fov,", "cam.setFrustumPerspective(Portrait.fov(fov, 1, cam),", "PlayerCamera"),
+    "view/PossessionCameraState.java": lambda t: replace(
+        t, "cam.setFrustumPerspective(45,", "cam.setFrustumPerspective(Portrait.fov(45, 1, cam),", "PossessionCameraState"),
     "utils/GameLoop.java": patch_game_loop,
     "game/state/loop/GameLoopManager.java": patch_loop_manager,
     "game/logic/GameLogicManager.java": lambda t: replace(
@@ -630,6 +702,161 @@ ASSET_EDITS = {
 }
 
 
+def element(text, start, what):
+    """The whole XML element that begins with this"""
+    if text.count(start) != 1:
+        raise PortError(f"{what}: expected once, found {text.count(start)} times:\n{start}")
+    at = text.index(start)
+    depth = 0
+    for tag in re.compile(r"<!--.*?-->|<(/?)\w[^>]*?(/?)>", re.S).finditer(text, at):
+        if tag[0].startswith("<!--"):
+            continue
+        depth += -1 if tag[1] else 0 if tag[2] else 1
+        if depth == 0:
+            return text[at:tag.end()]
+    raise PortError(f"{what}: no end of {start}")
+
+
+def screen(text, name, edit):
+    old = element(text, f'<screen id="{name}"', name)
+    return text.replace(old, edit(old))
+
+
+def portrait_hud(t):
+    """The upper bar gets a second line, and the tabs go below the map instead of next to it"""
+    def hud(t):
+        w = "GameHUD.xml, hud"
+        tooltip = element(t, '<control name="auto-scroll-text" id="tooltip"', w)
+        t = replace(t, tooltip, "", w)
+        upper = element(t, '<panel height="72px" width="100%"', w)
+        t = replace(t, upper, upper + f"""
+            <panel height="28px" width="100%" backgroundColor="#000c" childLayout="horizontal" paddingLeft="10px" paddingRight="10px">
+                {tooltip}
+            </panel>""", w)
+
+        old = element(t, '<panel id="bottomPanel"', w)
+        bar = element(old, '<panel height="64px" width="100%" childLayout="horizontal"', w)
+        back = element(old, '<panel id="bottomBackgroundPanel"', w)
+        parts = {name: element(old, start, w) for name, start in {
+            "map": '<panel height="100%" width="230px"', "buttons": '<panel childLayout="horizontal" height="64px">',
+            "messages": '<panel id="systemMessages"', "tabs": '<control name="customTabGroup"',
+            "fight": '<panel height="64px" childLayout="horizontal">',
+            "reaper": '<panel childLayout="center" align="center" valign="center" height="*" width="100%">'}.items()}
+        # Folding it away moves it down by 156, which leaves the map and the tabs' upper edge
+        new = f"""<panel id="bottomPanel" height="440px" width="100%" align="left" valign="bottom" childLayout="overlay">
+                <panel childLayout="vertical" width="100%" height="100%">
+                    {bar}
+                    <panel height="156px" width="100%" childLayout="horizontal" padding="6px,0px,6px,0px">
+                        <panel width="230px" />
+                        {replace(back, "bottomBackgroundPanel", "bottomBackgroundPanelTop", w)}
+                    </panel>
+                    {bar}
+                    <panel height="156px" width="100%" childLayout="horizontal" padding="6px,0px,6px,0px">
+                        {back}
+                    </panel>
+                </panel>
+                <panel childLayout="vertical" width="100%" height="100%">
+                    <panel childLayout="horizontal" width="100%" height="220px">
+                        {parts["map"]}
+                        <panel childLayout="vertical" width="*" height="100%">
+                            <panel childLayout="horizontal" width="100%" height="64px" paddingLeft="10px">
+                                {parts["buttons"]}
+                                {parts["messages"]}
+                            </panel>
+                            <panel childLayout="horizontal" width="100%" height="*">
+                                <panel childLayout="vertical" width="138px" height="100%" paddingLeft="10px" paddingTop="46px">
+                                    {parts["fight"]}
+                                </panel>
+                                <panel childLayout="vertical" width="*" height="100%">
+                                    {parts["reaper"]}
+                                </panel>
+                            </panel>
+                        </panel>
+                    </panel>
+                    <panel childLayout="vertical" width="100%" height="220px">
+                        {parts["tabs"]}
+                    </panel>
+                </panel>
+            </panel>"""
+        t = replace(t, old, new, w)
+
+        t = replace(t, 'id="statistics" x="5%" y="5%" height="90%" width="90%"', 'id="statistics" x="0" y="5%" height="90%" width="100%"', w)
+        for a, b in [
+            ('height="*" align="left" valign="top" childLayout="horizontal" padding="5px" childClip="true"',
+             'height="*" align="left" valign="top" childLayout="vertical" padding="5px" childClip="true"'),
+            ('id="#columnOne" width="50%"', 'id="#columnOne" width="100%" height="62%"'),
+            ('id="#columnTwo" width="50%"', 'id="#columnTwo" width="100%" height="38%"'),
+            ('height="90px" align="left" valign="bottom" childLayout="horizontal"', 'height="170px" align="left" valign="bottom" childLayout="vertical"'),
+            ('id="#navigationColumnOne" width="50%" height="100%"', 'id="#navigationColumnOne" width="100%" height="50%"'),
+            ('id="#navigationColumnTwo" width="50%" height="100%"', 'id="#navigationColumnTwo" width="100%" height="50%"')]:
+            t = replace(t, a, b, w)
+        return t
+
+    def possession(t):
+        w = "GameHUD.xml, possession"
+        upper = element(t, '<panel height="72px" width="100%" align="left" valign="top"', w)
+        bar = element(upper, '<panel height="65%" width="100%"', w)
+        gold = element(upper, '<panel childLayout="horizontal" valign="center" height="64px">', w)
+        attacks = element(upper, '<panel width="*" childLayout="horizontal" valign="center" id="creature-attacks"', w)
+        return replace(t, upper, replace(replace(upper, gold, "", w), attacks, "", w) + f"""
+            <panel height="72px" width="100%" align="left" valign="top" childLayout="center">
+                {bar}
+                <panel width="100%" childLayout="horizontal">
+                    <panel width="6px" />
+                    {gold}
+                    {attacks}
+                </panel>
+            </panel>""", w)
+
+    new = screen(screen(t, "hud", hud), "possession", possession)
+    ids = [set(re.findall(r'\bid="([^"]+)"', x)) for x in (t, new)]
+    if ids[1] - ids[0] != {"bottomBackgroundPanelTop"} or ids[0] - ids[1]:
+        raise PortError(f"GameHUD.xml: parts got lost or doubled: {ids[0] ^ ids[1]}")
+    return new
+
+
+def portrait_menu(t):
+    """What is next to each other goes below each other"""
+    def edits(what, *pairs):
+        def edit(t):
+            for a, b in pairs:
+                t = replace(t, a, b, "MainMenu.xml, " + what)
+            return t
+        return edit
+
+    t = screen(t, "skirmishLobby", edits(
+        "skirmishLobby",
+        ('<panel width="95%" childLayout="horizontal" align="center" valign="center">', '<panel width="95%" childLayout="vertical" align="center" valign="center">'),
+        ('id="playersPanel" width="66%" childLayout="vertical" align="center" valign="top" paddingRight="5%"',
+         'id="playersPanel" width="100%" childLayout="vertical" align="center" valign="top"'),
+        ('<panel width="*" childLayout="vertical" align="center" valign="top">', '<panel width="100%" childLayout="vertical" align="center" valign="top" paddingTop="16px">'),
+        ('<panel width="95%" childLayout="horizontal" align="center" valign="center" paddingTop="10px">',
+         '<panel width="95%" height="*" childLayout="vertical" align="center" valign="center" paddingTop="10px">'),
+        ('<panel width="66%" childLayout="vertical" align="center" valign="center" paddingRight="5%">',
+         '<panel width="100%" height="*" childLayout="vertical" align="center" valign="center">'),
+        ('<panel width="*" childLayout="vertical" align="center" valign="top" id="multiplayerMapControl">',
+         '<panel width="100%" childLayout="vertical" align="center" valign="top" id="multiplayerMapControl">')))
+    t = screen(t, "skirmishMapSelect", edits(
+        "skirmishMapSelect",
+        ('id="skirmishPanel" width="95%" childLayout="horizontal"', 'id="skirmishPanel" width="95%" childLayout="vertical"'),
+        ('id="mapsPanel" width="66%" childLayout="vertical" align="center" valign="top" paddingRight="5%"',
+         'id="mapsPanel" width="100%" childLayout="vertical" align="center" valign="top"'),
+        ('<panel width="*" childLayout="vertical" align="center" valign="top">', '<panel width="100%" childLayout="vertical" align="center" valign="top" paddingTop="16px">')))
+
+    def graphics(t):
+        w = "MainMenu.xml, optionsGraphics"
+        t = replace(t, '<panel childLayout="horizontal" height="*" valign="center" align="center">',
+                    '<panel childLayout="vertical" width="100%" height="*" valign="center" align="center">', w)
+        t = replace(t, '<panel childLayout="vertical" align="left" valign="top" padding="10px">',
+                    '<panel childLayout="vertical" width="100%" align="left" valign="top" padding="10px">', w)
+        t = replace(t, '<panel childLayout="vertical" align="right" valign="top" padding="10px">',
+                    '<panel childLayout="vertical" width="100%" align="left" valign="top" padding="10px">', w)
+        for start in (" DK II unfinished extras", " Make HD textures"):
+            t = replace(t, f'<text style="menuTextSmall" text="{start}', f'<text style="menuTextSmall" width="*" wrap="true" textHAlign="left" text="{start}', w)
+        return t
+    return screen(t, "optionsGraphics", graphics)
+
+
 def port(upstream, out):
     source = upstream / "src/main/java"
     if not source.is_dir():
@@ -659,6 +886,9 @@ def port(upstream, out):
         file = out / "resources" / name
         file.write_text(edit(file.read_text(encoding="utf-8").replace("\r\n", "\n")), encoding="utf-8")
         done.add(name)
+    for name, edit in {"GameHUD": portrait_hud, "MainMenu": portrait_menu}.items():
+        interface = out / "resources/Interface"
+        (interface / f"{name}Portrait.xml").write_text(edit((interface / f"{name}.xml").read_text(encoding="utf-8")), encoding="utf-8")
     missing = (EDITS.keys() | ASSET_EDITS.keys()) - done
     if missing:
         raise PortError(f"Files to edit are gone: {sorted(missing)}")

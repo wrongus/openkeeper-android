@@ -33,7 +33,7 @@ public final class Gamepad {
     /** What the controller does. */
     public interface Output {
 
-        /** Moves the pointer, in screen heights */
+        /** Moves the pointer, in lengths of the screen's short side */
         void movePointer(float dx, float dy);
 
         void centerPointer();

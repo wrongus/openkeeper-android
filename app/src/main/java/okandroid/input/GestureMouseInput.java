@@ -232,8 +232,8 @@ public final class GestureMouseInput implements MouseInput, TouchGestures.Output
                 y = height / 2;
                 placed = true;
             }
-            restX += dx * height;
-            restY += dy * height;
+            restX += dx * Math.min(width, height);
+            restY += dy * Math.min(width, height);
             int wholeX = (int) restX;
             int wholeY = (int) restY;
             restX -= wholeX;

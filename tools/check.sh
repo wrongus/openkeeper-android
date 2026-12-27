@@ -33,6 +33,8 @@ look() { # The same in other states
 }
 look map; shot look-map
 look possession; shot look-possession
+look map "--ez portrait true"; shot look-map-upright
+look possession "--ez portrait true"; shot look-possession-upright
 adb shell mkdir -p "/data/data/$P/files/dk2"; adb shell chmod 777 "/data/data/$P/files/dk2"
 look working; shot look-working
 look update; shot look-update
@@ -67,6 +69,17 @@ for i in $(seq 110); do
 done
 sleep 2; shot end
 echo "=== game log"; cat game.log
+adb shell am force-stop $P; adb shell rm /data/data/$P/files/game.log # Once more, held upright
+adb shell am start -n $P/okandroid.app.CheckActivity --ez portrait true > /dev/null
+for i in $(seq 60); do
+    sleep 4
+    adb shell cat /data/data/$P/files/game.log > upright.log 2>/dev/null
+    grep -q FINISHED upright.log && break
+    for page in $(grep -o 'ok: look at .*' upright.log | sed 's/.* //'); do
+        [ -e "$page.png" ] || shot "$page"
+    done
+done
+echo "=== upright game log"; cat upright.log
 echo "=== crashes"; adb logcat -d -b crash | head -80; grep -A6 "queued task failed" game.log | head -40
 adb shell am force-stop $P; adb shell wm size reset; adb shell wm density reset
 adb shell am start -n $P/okandroid.app.TestsActivity > /dev/null
@@ -79,4 +92,4 @@ done
 echo "=== tests"; cut -c1-400 tests.log | grep -v "^DEBUG"; echo "last: $(grep "^DEBUG" tests.log | tail -1), $(grep -c "^DEBUG" tests.log) classes"
 echo "=== test crashes"; adb logcat -d -b crash | tail -60
 echo "=== end"
-[ ! -s rejected.txt ] && grep -q 'FINISHED with 0 failures' game.log && grep -q 'FINISHED tests, .* passed, 0 failed' tests.log
+[ ! -s rejected.txt ] && grep -q 'FINISHED with 0 failures' game.log && grep -q 'FINISHED with 0 failures' upright.log && grep -q 'FINISHED tests, .* passed, 0 failed' tests.log

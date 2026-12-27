@@ -71,6 +71,7 @@ import toniarts.openkeeper.game.state.PlayerScreenController;
 import toniarts.openkeeper.game.state.PlayerState;
 import toniarts.openkeeper.game.state.SavedGames;
 import toniarts.openkeeper.game.state.loading.SingleBarLoadingState;
+import toniarts.openkeeper.view.Portrait;
 
 /**
  * Only in the "check" build, which runs on an emulator without any game files:
@@ -117,13 +118,19 @@ public final class CheckActivity extends GameActivity {
             }
             MainMenuState state = new MainMenuState(false, app.getAssetManager(), app);
             app.getStateManager().attach(state);
-            nifty.addXml(getClass().getResourceAsStream("/Interface/MainMenu.xml"));
+            nifty.addXml(getClass().getResourceAsStream(Portrait.layout("MainMenu")));
             queueScreens(nifty);
         });
         add("in-game interface", () -> {
             nifty.registerScreenController(new PlayerScreenController(null, nifty));
-            nifty.addXml(getClass().getResourceAsStream("/Interface/GameHUD.xml")); // Showing it takes a running game
+            nifty.addXml(getClass().getResourceAsStream(Portrait.layout("GameHUD"))); // Showing it takes a running game
         });
+        if (Portrait.isOn()) { // A second round, only for what is different
+            savedGames(nifty);
+            upright(nifty);
+            add("done", () -> Logs.write(Logger.Level.INFO, "Check", "FINISHED with " + failures + " failures", null));
+            return;
+        }
         loading();
         add("server and client", this::network);
         add("movie sound", CheckActivity::sound);
@@ -337,7 +344,7 @@ public final class CheckActivity extends GameActivity {
             stateApp.setAccessible(true);
             stateApp.set(state, app);
             menu.set(new PlayerScreenController(state, nifty));
-            try (InputStream in = getClass().getResourceAsStream("/Interface/GameHUD.xml")) {
+            try (InputStream in = getClass().getResourceAsStream(Portrait.layout("GameHUD"))) {
                 String xml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
                 nifty.addXml(new ByteArrayInputStream(xml.replace(PlayerScreenController.class.getName() + "\"", NoController.class.getName() + "\"")
                         .getBytes(StandardCharsets.UTF_8)));
@@ -403,8 +410,45 @@ public final class CheckActivity extends GameActivity {
         pages("save-page-2");
     }
 
+    /** What is on the screen has to be on it completely, and the buttons next to each other */
+    private void upright(Nifty nifty) {
+        add("interface", () -> nifty.getScreen("hud").findElementById("optionsMenu").setVisible(false));
+        pages("hud");
+        add("upright interface fits", () -> {
+            int width = app.getContext().getSettings().getWidth();
+            int height = app.getContext().getSettings().getHeight();
+            if (width >= height) {
+                throw new IllegalStateException("The screen is " + width + " x " + height);
+            }
+            Screen hud = nifty.getScreen("hud");
+            List<Element> parts = new ArrayList<>();
+            for (String id : new String[]{"manaButton", "goldButton", "tooltip", "middle", "minimapImage", "toggleButton", "systemMessages",
+                "tabs-hud"}) {
+                Element part = hud.findElementById(id);
+                if (part.getWidth() <= 0 || part.getHeight() <= 0 || part.getX() < 0 || part.getY() < 0
+                        || part.getX() + part.getWidth() > width || part.getY() + part.getHeight() > height) {
+                    throw new IllegalStateException(id + " is outside: " + place(part) + " of " + width + " x " + height);
+                }
+                for (Element other : parts) {
+                    if (part.getX() < other.getX() + other.getWidth() && other.getX() < part.getX() + part.getWidth()
+                            && part.getY() < other.getY() + other.getHeight() && other.getY() < part.getY() + part.getHeight()) {
+                        throw new IllegalStateException(id + " at " + place(part) + " covers " + other.getId() + " at " + place(other));
+                    }
+                }
+                parts.add(part);
+            }
+        });
+        add("inside a creature", () -> nifty.gotoScreen("possession"));
+        pages("possession");
+    }
+
+    private static String place(Element e) {
+        return e.getX() + ", " + e.getY() + ", " + e.getWidth() + " x " + e.getHeight();
+    }
+
     /** Holds still for a picture, see tools/check.sh */
-    private void pages(String name) {
+    private void pages(String page) {
+        String name = Portrait.isOn() ? "upright-" + page : page;
         for (int i = 0; i < 3; i++) {
             add("wait", () -> { });
         }

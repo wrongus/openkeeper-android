@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -15,11 +16,15 @@ import android.widget.TextView;
 import com.jme3.input.KeyInput;
 import okandroid.input.GestureMouseInput;
 import okandroid.input.TouchGestures;
+import toniarts.openkeeper.view.Portrait;
 import toniarts.openkeeper.view.TouchBridge;
 
 /** The buttons drawn over the game. Touches that miss them go to the game. */
 @SuppressLint({"ViewConstructor", "ClickableViewAccessibility"})
 final class ControlsView extends FrameLayout {
+
+    /** How much of the screen the minimap takes at the bottom when inside a creature, in the game's pixels */
+    private static final int MINIMAP = 220;
 
     private final GestureMouseInput input;
     private final TouchBridge bridge;
@@ -32,11 +37,17 @@ final class ControlsView extends FrameLayout {
     private final PointerView pointer;
     private boolean dragSelects;
 
-    ControlsView(Context context, GestureMouseInput input, TouchBridge bridge) {
+    /** @param shortSide how many of the game's pixels the screen's short side has */
+    ControlsView(Context context, GestureMouseInput input, TouchBridge bridge, int shortSide) {
         super(context);
         this.input = input;
         this.bridge = bridge;
         pointer = new PointerView(context, input);
+        boolean portrait = Portrait.isOn();
+        // Upright there is no room for the stick and the attacks side by side, so they sit low, for the thumbs
+        int side = portrait ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL;
+        DisplayMetrics screen = getResources().getDisplayMetrics();
+        int below = portrait ? MINIMAP * Math.min(screen.widthPixels, screen.heightPixels) / shortSide + dp(8) : 0;
 
         map = new LinearLayout(context);
         map.setOrientation(LinearLayout.VERTICAL);
@@ -59,8 +70,9 @@ final class ControlsView extends FrameLayout {
 
         possession = new FrameLayout(context);
         stick = new Stick(context);
-        LayoutParams stickPlace = new LayoutParams(dp(150), dp(150), Gravity.START | Gravity.CENTER_VERTICAL);
+        LayoutParams stickPlace = new LayoutParams(dp(150), dp(150), Gravity.START | side);
         stickPlace.leftMargin = dp(20);
+        stickPlace.bottomMargin = below;
         possession.addView(stick, stickPlace);
 
         LinearLayout right = new LinearLayout(context);
@@ -97,9 +109,14 @@ final class ControlsView extends FrameLayout {
             }
             return true;
         });
-        right.addView(attack, spaced(92, 92));
-        possession.addView(right, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
-                Gravity.END | Gravity.CENTER_VERTICAL));
+        LinearLayout.LayoutParams attackPlace = spaced(92, 92);
+        if (portrait) {
+            attackPlace.topMargin = dp(65); // The attacks go above the stick
+        }
+        right.addView(attack, attackPlace);
+        LayoutParams rightPlace = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END | side);
+        rightPlace.bottomMargin = below;
+        possession.addView(right, rightPlace);
         addView(possession, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         debriefing = button("Debriefing", StoneDrawable.Kind.EMBER);
