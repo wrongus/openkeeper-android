@@ -1,0 +1,95 @@
+name: Follow OpenKeeper
+
+on:
+  schedule:
+    - cron: '23 10 * * *'
+  workflow_dispatch:
+
+concurrency: follow-openkeeper
+
+permissions:
+  contents: read
+
+env:
+  TITLE: New OpenKeeper changes need a fix
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      upstream: ${{ steps.find.outputs.upstream }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/upstream.py find | tee found
+          . ./found
+          if [ "$old" = "$new" ]; then echo "Nothing new"; exit; fi
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && gh issue list --state open --author 'app/github-actions' --json title,body \
+              --jq '.[] | select(.title == env.TITLE) | .body' | grep -q "$new"; then
+            echo "This version did not work, waiting for a newer one"; exit
+          fi
+          echo "upstream=$new" >> "$GITHUB_OUTPUT"
+
+  # Runs OpenKeeper's new code, so it gets no rights to change anything
+  try:
+    needs: find
+    if: needs.find.outputs.upstream != ''
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+    with:
+      upstream: ${{ needs.find.outputs.upstream }}
+
+  publish:
+    needs: [find, try]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: ${{ needs.find.outputs.upstream }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take the new version
+        run: |
+          python3 tools/upstream.py message "$UPSTREAM" > "$RUNNER_TEMP/message"
+          python3 tools/upstream.py set "$UPSTREAM"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -F "$RUNNER_TEMP/message" upstream.properties
+          git push
+      - name: Build the app
+        run: gh workflow run build.yml --ref "$GITHUB_REF_NAME"
+      - name: Close the issue about an earlier version
+        run: |
+          for n in $(gh issue list --state open --author 'app/github-actions' --json number,title --jq '.[] | select(.title == env.TITLE) | .number'); do
+            gh issue close "$n" --comment "OpenKeeper $UPSTREAM works."
+          done
+
+  report:
+    needs: [find, try]
+    if: failure() && needs.try.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      UPSTREAM: ${{ needs.find.outputs.upstream }}
+    steps:
+      - name: Open an issue, or update it
+        run: |
+          BODY="The app could not be built or did not pass its checks with OpenKeeper $UPSTREAM, so no build was published. The last build still works. Log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          N=$(gh issue list --state open --author 'app/github-actions' --json number,title --jq '[.[] | select(.title == env.TITLE) | .number][0] // empty')
+          if [ -n "$N" ]; then gh issue edit "$N" --body "$BODY"; else gh issue create --title "$TITLE" --body "$BODY"; fi

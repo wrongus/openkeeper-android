@@ -14,6 +14,10 @@
         android:appCategory="game"
         android:enableOnBackInvokedCallback="true">
 
+        <!-- For Updates. The prefix keeps Android from reading a commit as a number -->
+        <meta-data android:name="openkeeper.source" android:value="commit:${upstreamCommit}" />
+        <meta-data android:name="openkeeper.repository" android:value="${repository}" />
+
         <activity
             android:name="okandroid.app.SetupActivity"
             android:exported="true"

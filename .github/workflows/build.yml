@@ -33,6 +33,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          python3 tools/upstream.py notes > notes.md
           gh release create "build-${{ github.run_number }}" "OpenKeeper-${{ github.run_number }}.apk" \
             --target "$GITHUB_SHA" --title "Build ${{ github.run_number }}" \
-            --notes "Open this page on your phone and tap the .apk file below to install."
+            --notes-file notes.md

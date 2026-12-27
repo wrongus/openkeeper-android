@@ -1,12 +1,15 @@
 package okandroid.app;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -18,6 +21,7 @@ import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.io.File;
 import java.util.ArrayList;
 import okandroid.log.Logger;
@@ -37,6 +41,12 @@ public final class SetupActivity extends Activity {
     private static volatile int percent = -1;
     private static volatile SetupActivity current;
 
+    private static final long CHECK_AGAIN = 30 * 60 * 1000;
+    private static volatile Updates updates;
+    private static volatile long checkedAt = -CHECK_AGAIN;
+    private static volatile boolean checking;
+    private static volatile boolean checkFailed;
+
     private SharedPreferences settings;
     private TextView status;
     private ProgressBar bar;
@@ -44,6 +54,9 @@ public final class SetupActivity extends Activity {
     private Button folder;
     private Button zip;
     private CheckBox movies;
+    private Button update;
+    private Button check;
+    private TextView version;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -65,6 +78,8 @@ public final class SetupActivity extends Activity {
         page.addView(bar);
         play = button("Play", v -> play());
         page.addView(play);
+        update = button("", v -> download());
+        page.addView(update);
         folder = button("Choose game folder", v -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER));
         page.addView(folder);
         zip = button("Choose zip file", v -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -94,6 +109,10 @@ public final class SetupActivity extends Activity {
         }
         page.addView(sizes);
         page.addView(button("Share log files", v -> shareLogs()));
+        check = button("Check for updates", v -> checkForUpdates());
+        page.addView(check);
+        version = text("", 14);
+        page.addView(version);
         page.addView(text("In the dungeon: tap to click, tap with two fingers to right-click, drag to move the map, "
                 + "pinch to zoom, twist to turn. Hold, then drag, to mark an area for digging. "
                 + "Swipe back for the game menu.", 14));
@@ -117,6 +136,102 @@ public final class SetupActivity extends Activity {
             message = "";
         }
         refresh();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (SystemClock.elapsedRealtime() - checkedAt > CHECK_AGAIN) {
+            checkForUpdates();
+        }
+    }
+
+    private void checkForUpdates() {
+        if (checking) {
+            return;
+        }
+        checking = true;
+        checkFailed = false;
+        refresh();
+        String repository = about("repository");
+        String source = about("source");
+        new Thread(() -> {
+            try {
+                updates = Updates.check(repository, source);
+                checkedAt = SystemClock.elapsedRealtime();
+            } catch (Exception e) { // Playing works without a connection, too
+                Logs.write(Logger.Level.INFO, "Setup", "Could not check for updates: " + e, null);
+                checkFailed = true;
+            }
+            checking = false;
+            refreshCurrent();
+        }, "Updates").start();
+    }
+
+    /** What the build put into the manifest */
+    private String about(String name) {
+        try {
+            String value = getPackageManager().getApplicationInfo(getPackageName(), PackageManager.GET_META_DATA)
+                    .metaData.getString("openkeeper." + name, "");
+            return value.substring(value.indexOf(':') + 1);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private int build() {
+        try {
+            return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The browser downloads it, and Android asks whether to install it */
+    private void download() {
+        Updates found = updates;
+        if (found != null && found.download() != null) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(found.download())));
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, "There is no browser to download it with", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void refreshUpdates() {
+        Updates found = updates;
+        boolean newer = found != null && found.download() != null && found.build() > build();
+        update.setVisibility(newer ? View.VISIBLE : View.GONE);
+        update.setText(newer ? "Update to build " + found.build() : "");
+        update.setEnabled(!working);
+        check.setEnabled(!checking);
+
+        StringBuilder text = new StringBuilder("This is build " + build() + ", made from OpenKeeper "
+                + about("source").substring(0, 7) + ".\n");
+        if (checking) {
+            text.append("Checking for updates...");
+        } else if (checkFailed) {
+            text.append("Could not check for updates. Is the phone online?");
+        } else if (found != null) {
+            int count = found.pending().size();
+            if (newer) {
+                text.append("Build ").append(found.build()).append(" is out.");
+            } else if (count == 0) {
+                text.append("It is up to date with OpenKeeper.");
+            } else {
+                text.append("It is the newest build.");
+            }
+            if (count > 0) {
+                text.append("\n\nOpenKeeper has ").append(count).append(found.more() ? " or more" : "")
+                        .append(count == 1 && !found.more() ? " change" : " changes")
+                        .append(" that no build has yet. GitHub tries them once a day, and an update shows up here if they work:");
+                for (String title : found.pending().subList(0, Math.min(count, 8))) {
+                    text.append("\n\u2022 ").append(title);
+                }
+            }
+        }
+        version.setText(text);
     }
 
     @Override
@@ -221,6 +336,7 @@ public final class SetupActivity extends Activity {
         folder.setEnabled(!working);
         folder.setText(imported ? "Choose the game folder again" : "Choose game folder");
         zip.setEnabled(!working);
+        refreshUpdates();
     }
 
     private void play() {

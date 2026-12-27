@@ -118,6 +118,7 @@ public final class CheckActivity extends GameActivity {
             app.getGuiNode().detachAllChildren(); // The title screen would cover it
             nifty.gotoScreen("start");
         });
+        updates();
         controller();
         for (int i = 0; i < 6; i++) {
             add("wait", () -> { });
@@ -274,6 +275,35 @@ public final class CheckActivity extends GameActivity {
                 throw new IllegalStateException("The space key did not arrive");
             }
         });
+    }
+
+    /** Reads answers like GitHub's. */
+    private void updates() {
+        add("updates", () -> {
+            String mine = "a".repeat(40);
+            String built = "b".repeat(40);
+            String url = "https://github.com/me/app/releases/download/build-12/OpenKeeper-12.apk";
+            String release = "{\"tag_name\":\"build-12\",\"body\":\"OpenKeeper source: " + built + "\",\"assets\":["
+                    + "{\"browser_download_url\":\"https://example.com/other.apk\"},{\"browser_download_url\":\"" + url + "\"}]}";
+            String commits = "[" + commit("c".repeat(40), "Newest (#7)\\n\\nLonger text") + "," + commit(built, "Built") + ","
+                    + commit(mine, "Mine") + "]";
+            expect(new Updates(12, url, java.util.List.of("Newest"), false), Updates.parse("me/app", mine, release, commits));
+            // The builds before this feature don't tell what they are made from
+            expect(new Updates(12, url, java.util.List.of("Newest", "Built"), false),
+                    Updates.parse("me/app", mine, release.replace("source", "x"), commits));
+            expect(new Updates(12, null, java.util.List.of("Newest", "Built", "Mine"), true),
+                    Updates.parse("you/app", "d".repeat(40), release.replace("source", "x"), commits));
+        });
+    }
+
+    private static String commit(String sha, String message) {
+        return "{\"sha\":\"" + sha + "\",\"commit\":{\"message\":\"" + message + "\"}}";
+    }
+
+    private static void expect(Object expected, Object actual) {
+        if (!expected.equals(actual)) {
+            throw new IllegalStateException("expected " + expected + " but got " + actual);
+        }
     }
 
     private volatile boolean clicked;

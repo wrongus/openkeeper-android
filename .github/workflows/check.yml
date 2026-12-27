@@ -4,6 +4,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      upstream:
+        description: The OpenKeeper commit to check with
+        type: string
+        required: true
+
+permissions:
+  contents: read
 
 jobs:
   emulator:
@@ -11,11 +20,16 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Take the other OpenKeeper version
+        if: inputs.upstream != ''
+        env:
+          COMMIT: ${{ inputs.upstream }}
+        run: python3 tools/upstream.py set "$COMMIT"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.14.3' }
-      - run: gradle --no-daemon -q assembleCheck
+      - run: gradle --no-daemon -q testReleaseUnitTest assembleCheck
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm

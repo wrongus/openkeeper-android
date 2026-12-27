@@ -83,7 +83,11 @@ Use **Share log files** on the start screen. `game.log` holds the last run, `set
 - "Check on Android" (`tools/check.sh`) runs the `check` build on an emulator after each push. Android checks all
   classes, then `CheckActivity` starts the engine and tries the menus, shaders, network and sound without game files.
 
-To follow OpenKeeper's progress, put a newer commit in `upstream.properties`.
+- "Follow OpenKeeper" (`.github/workflows/update.yml`) looks for new changes in OpenKeeper once a day. It runs the
+  checks above with them. If they pass, it puts the new commit in `upstream.properties` and publishes a build. If not,
+  nothing gets published, and it opens an issue. It leaves that version alone until there is a newer one, or until you
+  start it by hand under Actions. Disable the workflow there to stay on one version.
+- The app's start screen asks GitHub for the newest build, and for OpenKeeper's changes that aren't in one yet.
 
 `app/sideload.keystore` and its password are public on purpose. They only make builds updatable. Use your own key,
 kept out of the repository, before sharing builds with other people.
