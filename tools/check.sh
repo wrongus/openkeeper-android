@@ -19,6 +19,12 @@ adb logcat -d | grep -E 'dex2oat64: (Verification error|Rejecting|.*failed to ve
 echo "=== rejected classes: $(wc -l < rejected.txt)"; cat rejected.txt
 adb shell am start -W -n $P/okandroid.app.SetupActivity > /dev/null
 sleep 5; adb shell pidof $P && echo "start screen runs"
+for i in 1 2 3; do # The updates need the network, which may take a while here
+    adb shell cat /data/data/$P/files/setup.log | grep -i update || break
+    adb shell curl -s -o /dev/null -w "curl:%{http_code}" https://api.github.com/rate_limit; echo
+    adb shell am force-stop $P; sleep 10
+    adb shell am start -W -n $P/okandroid.app.SetupActivity > /dev/null; sleep 8
+done
 shot start
 adb shell am force-stop $P
 adb shell am start -n $P/okandroid.app.CheckActivity > /dev/null
