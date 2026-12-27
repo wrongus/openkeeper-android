@@ -260,11 +260,289 @@ def patch_end_game(t):
                    "    @Override\n    public void cleanup() {", "EndGameState")
 
 
+# Saving and loading, see overlay/toniarts/openkeeper/game/state/SavedGames.java
+
+def patch_game_loop(t):
+    """Tells when it really stands still, and can go on with a saved game instead of starting a new one"""
+    t = replace(t, "    public void pause() {\n", """    private volatile boolean resting;
+    private volatile boolean restored;
+
+    public IGameLogicUpdatable getLogic() {
+        return gameLoopManager;
+    }
+
+    /** Whether the pause has taken effect, or the loop has not started yet */
+    public boolean isResting() {
+        return resting || loop.getState() == Thread.State.NEW;
+    }
+
+    /** The logic has been started already, before it got saved */
+    public void setRestored() {
+        restored = true;
+    }
+
+    public void pause() {
+""", "GameLoop pause")
+    t = replace(t, "            gameLoopManager.start();\n",
+                "            if (!restored) {\n                gameLoopManager.start();\n            }\n", "GameLoop start")
+    return replace(t, "                                pauseFlag.wait();\n",
+                   "                                resting = true;\n                                try {\n"
+                   "                                    pauseFlag.wait();\n                                } finally {\n"
+                   "                                    resting = false;\n                                }\n", "GameLoop wait")
+
+
+def patch_loop_manager(t):
+    return replace(t, "    public void pause() {\n", """    private boolean restored;
+
+    /** All that a save has to hold */
+    public Object[] getSavedParts() {
+        List<Object> parts = new ArrayList<>();
+        parts.add(gameController);
+        parts.add(payDaySystem);
+        for (GameLoop loop : loops) {
+            parts.add(loop.getLogic());
+        }
+        return parts.toArray();
+    }
+
+    /** Waits until the paused game stands still, and finishes what the player has begun */
+    public void settle() throws InterruptedException {
+        for (int i = 0; !loops.stream().allMatch(GameLoop::isResting); i++) {
+            if (i > 1000) {
+                throw new IllegalStateException("The game does not pause");
+            }
+            Thread.sleep(10);
+        }
+        gameLogicThread.runQueuedActions();
+        for (int i = 0; i < 600; i++) {
+            ((toniarts.openkeeper.game.controller.GameWorldController) gameController.getGameWorldController()).processRoomActions();
+        }
+    }
+
+    /** The game comes from a save. What it has done at its start is not to be done again */
+    public void setRestored() {
+        restored = true;
+        loops.forEach(GameLoop::setRestored);
+    }
+
+    private void listenAgain() {
+        for (IPlayerController player : gameController.getPlayerControllers().values()) {
+            player.getCreatureControl().start(gameService.getServerEntityData());
+        }
+        for (IGameLogicUpdatable updatable : gameLogicThread.getUpdatables()) {
+            if (updatable instanceof KeeperAiSystem ai) {
+                ai.start();
+            }
+        }
+    }
+
+    public void pause() {
+""", "GameLoopManager pause").replace("    public void start() {\n",
+        "    public void start() {\n        if (restored) {\n            listenAgain();\n        }\n", 1)
+
+
+def patch_server_state(t):
+    what = "GameServerState"
+    for field in ("IKwdFile kwdFile", "CampaignLevel levelObject", "GameSessionServerService gameService", "MapListener mapListener",
+                  "PlayerActionListener playerActionListener", "SpecialListener specialListener"):
+        t = replace(t, f"    private final {field}", f"    final {field}", what)
+    t = replace(t, "    private GameLoopManager game;\n", "    volatile GameLoopManager game;\n    java.util.List<SavedGames.Who> startPlayers;\n", what)
+    t = replace(t, "        // Start loading game\n", "        startPlayers = SavedGames.describe(players);\n\n        // Start loading game\n", what)
+    # The players' data goes out once all who listen are known, and the save is in
+    send = "            gameService.sendGameData(game.getGameController().getLevelInfo().getPlayers().values());\n"
+    t = replace(t, send, "", what)
+    return replace(t, "            // Nullify the thread object\n",
+                   "            SavedGames.restoreServer(GameServerState.this);\n" + send + "\n            // Nullify the thread object\n", what)
+
+
+def patch_session(t):
+    return replace(t, "    private static void createLocalGame(IKwdFile kwdFile, AppStateManager", """    /** Goes on with a saved level. The players are null for a campaign level */
+    public static void createSavedGame(IKwdFile kwdFile, List<Keeper> keepers, AppStateManager stateManager, Main app, @Nullable CampaignLevel campaignLevel) {
+        LocalGameSession gameSession = new LocalGameSession();
+        List<ClientInfo> clients = new ArrayList<>();
+        for (Keeper keeper : keepers != null ? keepers : List.of(new Keeper(false, PLAYER_ID))) {
+            ClientInfo clientInfo = new ClientInfo(0, null, clients.size());
+            clientInfo.setName(Utils.getMainTextResourceBundle().getString("58"));
+            clientInfo.setKeeper(keeper);
+            clientInfo.setReady(true);
+            clients.add(clientInfo);
+        }
+        stateManager.attach(new GameClientState(kwdFile, PLAYER_ID, clients, gameSession, app, campaignLevel));
+        stateManager.attach(new GameServerState(kwdFile, keepers, campaignLevel != null, gameSession, campaignLevel));
+    }
+
+    private static void createLocalGame(IKwdFile kwdFile, AppStateManager""", "LocalGameSession")
+
+
+def patch_fog(t):
+    return replace(t, "    public void addTilesDirtyListener(", """    /** What the player has seen so far */
+    public Object[] getSavedParts() {
+        return new Object[]{state, seenEnemies, scriptRevealedTiles, pendingTaggedTiles};
+    }
+
+    /** Lets those know who decide by it what to show. The map itself is not built yet */
+    public void setRestored() {
+        List<Point> seen = new ArrayList<>();
+        for (int x = 0; x < mapData.getWidth(); x++) {
+            for (int y = 0; y < mapData.getHeight(); y++) {
+                seen.add(new Point(x, y));
+            }
+        }
+        Point[] points = seen.toArray(new Point[0]);
+        for (Consumer<Point[]> listener : additionalTilesDirtyListeners) {
+            listener.accept(points);
+        }
+    }
+
+    public void addTilesDirtyListener(""", "FogOfWarController")
+
+
+def patch_kwd_file(t):
+    t = replace(t, "    private final String basePath;\n", "    private final String basePath;\n    private String fileName;\n", "KwdFile")
+    t = replace(t, "    private KwdFile(String basePath, Path file, boolean load) {\n",
+                "    private KwdFile(String basePath, Path file, boolean load) {\n"
+                "        String name = file.getFileName().toString();\n"
+                "        fileName = name.contains(\".\") ? name.substring(0, name.lastIndexOf('.')) : name;\n", "KwdFile")
+    return replace(t, "    private static Path getKwdFile(String basePath, String file) {",
+                   "    /** Without the ending */\n    public String getFileName() {\n        return fileName;\n    }\n\n"
+                   "    private static Path getKwdFile(String basePath, String file) {", "KwdFile")
+
+
+def patch_player_screen(t):
+    """The game menu's load and save pages were there, just without function"""
+    what = "PlayerScreenController"
+    for old, new in [
+        ("    private enum PauseMenuState {", "    enum PauseMenuState {"),
+        ("    private PauseMenuSettings pauseMenuSettings;\n", "    private PauseMenuSettings pauseMenuSettings;\n    private SavedGamesPage savedGames;\n"),
+        ("        buttonFlasher.update(tpf);\n", "        buttonFlasher.update(tpf);\n        if (savedGames != null) {\n            savedGames.update();\n        }\n"),
+        ("        Element optionsMenu = nifty.getScreen(SCREEN_HUD_ID).findElementById(\"optionsMenu\");\n        MenuPage page",
+         "        if (SavedGames.isBusy()) {\n            return;\n        }\n"
+         "        if (savedGames == null) {\n            savedGames = new SavedGamesPage(state.app, this);\n        }\n        savedGames.hide();\n"
+         "        Element optionsMenu = nifty.getScreen(SCREEN_HUD_ID).findElementById(\"optionsMenu\");\n        MenuPage page"),
+        ("""        buildSavedGamesList(page.columnOne);
+        buildTextLabel(NOT_IMPLEMENTED_TEXT, "textNormal", page.columnOne);
+        addContinueAndBack""",
+         """        Element list = buildSavedGamesList(page.columnOne);
+        savedGames.show(list, null, buildTextLabel(" ", "textNormal", page.columnOne));
+        page.items.add(new GameMenu("i-load", "${menu.143}", "loadGame()", page.columnTwo));
+        page.items.add(new GameMenu("i-quit", "Delete", "deleteGame()", page.columnTwo));
+        addContinueAndBack"""),
+        ("""        buildSavedGamesList(page.columnOne);
+        buildTextLabel("${menu.1393}", "textNormal", page.columnOne);
+        new TextFieldBuilder""",
+         """        Element list = buildSavedGamesList(page.columnOne);
+        buildTextLabel("${menu.1393}", "textNormal", page.columnOne);
+        Element name = new TextFieldBuilder"""),
+        ("""            {
+                width("60%");
+            }
+        }.build(page.columnOne);
+        buildTextLabel(NOT_IMPLEMENTED_TEXT, "textNormal", page.columnOne);
+""", """            {
+                width("90%");
+                height("40px");
+            }
+        }.build(page.columnOne);
+        savedGames.show(list, name, buildTextLabel(" ", "textNormal", page.columnOne));
+        page.items.add(new GameMenu("i-save", "${menu.201}", "saveGame()", page.columnTwo));
+"""),
+        ("""    private static void buildTextLabel(String text, String labelStyle, Element parent) {
+        new LabelBuilder""", """    private static Element buildTextLabel(String text, String labelStyle, Element parent) {
+        return new LabelBuilder"""),
+        ("""    private static void buildSavedGamesList(Element parent) {
+        // There is no saved games storage yet, so the list is always empty
+""", "    private static Element buildSavedGamesList(Element parent) {\n"),
+        ("""        Element list = new ListBoxBuilder("savedGames") {
+            {
+                width("60%");
+                displayItems(4);
+                selectionModeSingle();
+                optionalVerticalScrollbar();
+                hideHorizontalScrollbar();
+            }""", """        // Rows as high as those of the keyboard setup, for fingers
+        Element list = new ControlBuilder("savedGames", "table") {
+            {
+                parameter("vertical", "on");
+                parameter("displayItems", "5");
+                parameter("selection", "Single");
+                parameter("forceSelection", "false");
+                parameter("colCount", "2");
+                parameter("col0", "${menu.1544};65;java.lang.String;#32050c30");
+                parameter("col1", "Saved;35;java.lang.String;#32050c30");
+                width("90%");
+            }"""),
+        ("import de.lessvoid.nifty.controls.listbox.builder.ListBoxBuilder;\n", ""),
+        ("        ListBoxScrollbarControl.enableFor(list);\n    }\n", "        ListBoxScrollbarControl.enableFor(list);\n        return list;\n    }\n"),
+        ("    private void buildMainPage(MenuPage page) {", "".join(
+            "    public void %s() {\n        savedGames.%s();\n    }\n\n" % names for names in [
+                ("saveGame", "save"), ("saveGameConfirmed", "saveNow"), ("loadGame", "load"), ("loadGameConfirmed", "loadNow"),
+                ("deleteGame", "delete"), ("deleteGameConfirmed", "deleteNow")]) + "    private void buildMainPage(MenuPage page) {"),
+    ]:
+        t = replace(t, old, new, what)
+    return t
+
+
+def patch_main_menu_screen(t):
+    what = "MainMenuScreenController"
+    t = replace(t, '        handlers.put("myPetDungeon", this::unlockMPDMaps);\n',
+                '        handlers.put("myPetDungeon", this::unlockMPDMaps);\n        handlers.put("loadSavedGame", this::showLoadGameScreen);\n', what)
+    return replace(t, "    @Override\n    public void newCampaign() {", """    private void showLoadGameScreen() {
+        savedGames = SavedGames.list();
+        ListBox<TableRow> table = screen.findNiftyControl("savedGamesTable", ListBox.class);
+        table.clear();
+        for (int i = 0; i < savedGames.size(); i++) {
+            SavedGames.Info info = savedGames.get(i);
+            table.addItem(new TableRow(i, info.title(), SavedGames.date(info), SavedGames.played(info)));
+        }
+    }
+
+    public void loadGame() {
+        List<TableRow> rows = screen.findNiftyControl("savedGamesTable", ListBox.class).getSelection();
+        if (rows.isEmpty()) {
+            showError("${menu.143}", savedGames.isEmpty() ? "There are no saved games yet." : "Please select a saved game first.");
+            return;
+        }
+        SavedGames.load(state.app, savedGames.get(rows.get(0).getIndex()).file(), problem -> {
+            if (problem != null) {
+                state.app.enqueue(() -> showError("${menu.143}", "Sorry, this saved game does not work."));
+            }
+        });
+    }
+
+    @Override
+    public void newCampaign() {""", what).replace("    protected void showError(", "    private List<SavedGames.Info> savedGames = List.of();\n\n    protected void showError(", 1)
+
+
 EDITS = {
+    "utils/GameLoop.java": patch_game_loop,
+    "game/state/loop/GameLoopManager.java": patch_loop_manager,
+    "game/logic/GameLogicManager.java": lambda t: replace(
+        t, "    private void runQueuedActions() {", "    public IGameLogicUpdatable[] getUpdatables() {\n        return updatables;\n    }\n\n"
+        "    public void runQueuedActions() {", "GameLogicManager"),
+    "game/controller/GameWorldController.java": lambda t: replace(
+        t, "    void processRoomActions() {", "    public void processRoomActions() {", "GameWorldController"),
+    "game/state/GameServerState.java": patch_server_state,
+    "game/state/session/LocalGameSession.java": patch_session,
+    "game/state/MainMenuState.java": lambda t: replace(
+        t, "    public void startLevel(String type) {\n", "    public void startLevel(String type) {\n        SavedGames.forget();\n", "MainMenuState"),
+    "game/state/lobby/LobbyState.java": lambda t: replace(
+        t, "        IKwdMap map = mapSelector.getMap(mapName);\n",
+        "        toniarts.openkeeper.game.state.SavedGames.forget();\n        IKwdMap map = mapSelector.getMap(mapName);\n", "LobbyState"),
+    "game/state/MainMenuScreenController.java": patch_main_menu_screen,
+    "game/state/PlayerScreenController.java": patch_player_screen,
+    "view/fogofwar/FogOfWarController.java": patch_fog,
+    "view/PlayerMapViewState.java": lambda t: replace(
+        t, "                    fogOfWarController.seedLevelStart();\n",
+        "                    fogOfWarController.seedLevelStart();\n"
+        "                    toniarts.openkeeper.game.state.SavedGames.restoreFog(fogOfWarController);\n", "PlayerMapViewState"),
+    "tools/convert/map/KwdFile.java": patch_kwd_file,
     "game/state/EndGameState.java": patch_end_game,
     # Playing on after the end leaves this state behind, and the next level's menu would offer a debriefing
-    "game/state/PlayerState.java": lambda t: replace(
-        t, "        GameResult result = new GameResult();\n",
+    # While a save is being written the level must stand still
+    "game/state/PlayerState.java": lambda t: replace(replace(
+        t, "    public void setPaused(boolean paused) {\n",
+        "    public void setPaused(boolean paused) {\n        if (SavedGames.isBusy()) {\n            return;\n        }\n", "PlayerState"),
+        "        GameResult result = new GameResult();\n",
         "        EndGameState ended = stateManager.getState(EndGameState.class);\n"
         "        if (ended != null) {\n            stateManager.detach(ended);\n        }\n"
         "        GameResult result = new GameResult();\n", "PlayerState"),
@@ -296,12 +574,44 @@ EDITS = {
     "utils/display/GraphicsBackend.java": lambda t: replace(drop_imports(
         t, "toniarts.openkeeper.setup."), "DKFolderSelector.class", "GraphicsBackend.class", "GraphicsBackend"),
     # A finger that lifted near the edge must not leave the map scrolling
-    "view/PlayerCameraState.java": lambda t: replace(replace(
-        t, "        updateEdgeScroll(tpf);\n", "", "PlayerCameraState edge scroll"),
+    "view/PlayerCameraState.java": lambda t: replace(replace(replace(
+        t, "        loadCameraStartLocation();\n        // Add listener\n",
+        "        loadCameraStartLocation();\n        toniarts.openkeeper.game.state.SavedGames.restoreCamera(app.getCamera());\n"
+        "        // Add listener\n", "PlayerCameraState start"),
+        "        updateEdgeScroll(tpf);\n", "", "PlayerCameraState edge scroll"),
         "private boolean isCameraInputAllowed()", "boolean isCameraInputAllowed()", "PlayerCameraState access"),
 }
 
+LOAD_SCREEN = """    <screen id="loadSavedGame" controller="toniarts.openkeeper.game.state.MainMenuScreenController">
+        <layer childLayout="vertical">
+            <panel childLayout="center" height="14%" align="center" valign="center">
+                <text style="menuTitleText" text="${menu.143}" />
+            </panel>
+
+            <panel width="95%" childLayout="horizontal" align="center" valign="center">
+                <panel childLayout="vertical" align="center" valign="top">
+                    <control id="savedGamesTable" name="table" vertical="on" displayItems="10"
+                             selection="Single" forceSelection="false" colCount="3"
+                             col0="${menu.1544};50;java.lang.String;#32050c30"
+                             col1="Saved;32;java.lang.String;#32050c30"
+                             col2="Played;18;java.lang.String;#00752430"
+                    />
+                </panel>
+            </panel>
+
+            <panel childLayout="horizontal" align="center" valign="bottom">
+                <control name="okButton" click="loadGame()" />
+                <control name="cancelButton" click="goToScreen(singlePlayer)" />
+            </panel>
+        </layer>
+    </screen>
+</nifty>"""
+
 ASSET_EDITS = {
+    "Interface/MainMenu.xml": lambda t: replace(replace(
+        t, '<text id="loadGame" style="menuText" text="${menu.145}" align="center" />',
+        '<text id="loadGame" style="menuText" text="${menu.145}" align="center">\n                        <interact onClick="goToScreen(loadSavedGame)" />\n'
+        '                    </text>', "MainMenu.xml"), "</nifty>", LOAD_SCREEN, "MainMenu.xml"),
     # The view of a possessed creature, made for desktop OpenGL only
     "Shaders/PossessionGamma/Gamma.j3md": lambda t: replace(replace(
         t, "VertexShader GLSL150:", "VertexShader GLSL310 GLSL300 GLSL150:", "Gamma.j3md"),

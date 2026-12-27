@@ -20,7 +20,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.SortedMap;
 import okandroid.log.Logger;
+import okandroid.log.Logs;
 import org.junit.platform.engine.DiscoverySelector;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
@@ -30,6 +32,10 @@ import org.junit.platform.launcher.TestExecutionListener;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
+import toniarts.openkeeper.game.state.SavedGames;
+import toniarts.openkeeper.game.state.loop.GameLoopManager;
+import toniarts.openkeeper.game.state.session.LocalGameSession;
+import toniarts.openkeeper.tools.convert.map.IKwdFile;
 
 /** Runs OpenKeeper's own unit tests on Android, only in the "check" build. */
 public final class TestsActivity extends Activity {
@@ -116,8 +122,62 @@ public final class TestsActivity extends Activity {
         log(Logger.Level.INFO, count + " entity containers checked", null);
     }
 
+    /** Plays a made up level, saves it, loads it into a new game and plays on. */
+    private void checkSaves() throws Exception {
+        IKwdFile level = StandInLevel.create();
+        LocalGameSession session = new LocalGameSession();
+        GameLoopManager game = new GameLoopManager(level, session, null, true);
+        game.start();
+        for (int i = 0; i < 4; i++) {
+            Thread.sleep(3000);
+            StandInLevel.play(game);
+            Thread.sleep(3000);
+            StandInLevel.pickUp(game, session.getServerEntityData());
+            Thread.sleep(600);
+            game.pause();
+            game.settle();
+            long start = System.nanoTime();
+            byte[] save = SavedGames.write(game, level, session, null);
+            long saved = System.nanoTime();
+            SortedMap<String, String> before = StandInLevel.describe(session.getServerEntityData());
+            int flag = game.getGameController().getLevelInfo().getFlag(7);
+
+            IKwdFile level2 = StandInLevel.create();
+            LocalGameSession session2 = new LocalGameSession();
+            GameLoopManager game2 = new GameLoopManager(level2, session2, null, true);
+            long made = System.nanoTime();
+            SavedGames.restore(save, game2, level2, session2, null);
+            long restored = System.nanoTime();
+            SortedMap<String, String> after = StandInLevel.describe(session2.getServerEntityData());
+            log(Logger.Level.INFO, "Save " + i + ": " + save.length / 1024 + " KB with " + before.size() + " components, script at " + flag
+                    + ", saved in " + (saved - start) / 1_000_000 + " ms, loaded in " + (restored - made) / 1_000_000 + " ms", null);
+            if (!before.equals(after)) {
+                failed++;
+                before.entrySet().removeAll(after.entrySet());
+                log(Logger.Level.ERROR, "FAILED: a loaded game is different, " + before.size() + " like " + before.toString().substring(0, 300), null);
+            }
+            game.stop();
+            game = game2;
+            level = level2;
+            session = session2;
+            game.start();
+            Thread.sleep(2500);
+            if (game.getGameController().getLevelInfo().getFlag(7) <= flag) {
+                failed++;
+                log(Logger.Level.ERROR, "FAILED: a loaded game does not go on", null);
+            }
+        }
+        game.stop();
+        int errors = Logs.count(Logger.Level.ERROR);
+        if (errors > 0) {
+            failed++;
+            log(Logger.Level.ERROR, "FAILED: " + errors + " errors in the log while playing", null);
+        }
+    }
+
     private void run() throws Exception {
         checkContainers();
+        checkSaves();
         List<DiscoverySelector> classes = new ArrayList<>();
         try (BufferedReader in = new BufferedReader(new InputStreamReader(
                 getClass().getResourceAsStream("/openkeeper-tests.txt"), StandardCharsets.UTF_8))) {

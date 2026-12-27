@@ -65,6 +65,14 @@ Connect one over Bluetooth or USB. The on-screen buttons go away while it is in 
 
 In menus both sticks move the hand, **A** selects and **B** goes back.
 
+## Saving
+
+Open the game menu and pick **Save**. Tap the name to change it, or select an older save to replace it. **Load** in the same
+menu brings a save back, and so does **Load game** in the main menu.
+
+It works for every level that you play alone, not for games over the network. The saves stay when you update the app, but
+Android deletes them when you uninstall it.
+
 ## If something goes wrong
 
 Use **Share log files** on the start screen. `game.log` holds the last run, `setup.log` the import and conversion.

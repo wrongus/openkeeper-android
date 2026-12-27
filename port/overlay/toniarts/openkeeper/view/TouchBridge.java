@@ -5,7 +5,12 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
+import de.lessvoid.nifty.controls.NiftyInputControl;
+import de.lessvoid.nifty.controls.TextField;
 import de.lessvoid.nifty.elements.Element;
+import de.lessvoid.nifty.screen.Screen;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import okandroid.input.GestureMouseInput;
 import okandroid.input.TouchGestures;
 import okandroid.log.Logger;
@@ -33,6 +38,9 @@ public final class TouchBridge implements GestureMouseInput.Game, GestureMouseIn
     private volatile boolean toolActive;
     private volatile boolean levelEnded;
     private float zoomLeft;
+    private volatile BiConsumer<String, Consumer<String>> prompt;
+    private int lastPresses;
+    private int framesToLook;
 
     public void setApp(Main app) {
         this.app = app;
@@ -68,6 +76,54 @@ public final class TouchBridge implements GestureMouseInput.Game, GestureMouseIn
         PlayerInteractionState interaction = lastMode == TouchGestures.Mode.MAP ? interaction() : null;
         toolActive = interaction != null
                 && interaction.getInteractionState().getType() != PlayerInteractionState.InteractionState.Type.NONE;
+    }
+
+    /** @param prompt gets a field's text, and where the new one goes. It is called on the game's thread */
+    public void setTextPrompt(BiConsumer<String, Consumer<String>> prompt) {
+        this.prompt = prompt;
+    }
+
+    /** Asks for the text when a text field is pressed. Call on the game's thread every frame */
+    public void watchTextFields(int presses) {
+        if (presses != lastPresses) {
+            lastPresses = presses;
+            framesToLook = 3; // Let the interface have it first
+        }
+        Main main = app;
+        if (framesToLook == 0 || --framesToLook > 0 || main == null || prompt == null || main.getNifty() == null) {
+            return;
+        }
+        Screen screen = main.getNifty().getCurrentScreen();
+        if (screen == null || screen.getTopMostPopup() != null) {
+            return;
+        }
+        Vector2f pointer = main.getInputManager().getCursorPosition();
+        int y = main.getContext().getSettings().getHeight() - (int) pointer.y;
+        for (Element layer : screen.getLayerElements()) {
+            TextField field = textFieldAt(layer, (int) pointer.x, y);
+            if (field != null) {
+                prompt.accept(field.getRealText(), text -> main.enqueue(() -> field.setText(text)));
+                return;
+            }
+        }
+    }
+
+    private static TextField textFieldAt(Element element, int x, int y) {
+        if (!element.isVisible()) {
+            return null;
+        }
+        NiftyInputControl control = element.getAttachedInputControl();
+        TextField field = control == null ? null : control.getNiftyControl(TextField.class);
+        if (field != null) {
+            return element.isEnabled() && element.isMouseInsideElement(x, y) ? field : null;
+        }
+        for (Element child : element.getChildren()) {
+            field = textFieldAt(child, x, y);
+            if (field != null) {
+                return field;
+            }
+        }
+        return null;
     }
 
     /** Opens the game menu, which also stops the game's clock, for when the player leaves the app */

@@ -41,6 +41,7 @@ public final class GestureMouseInput implements MouseInput, TouchGestures.Output
     private static final float LOOK_SCALE = 1.6f;
 
     private final Queue<Runnable> fromAndroid = new ConcurrentLinkedQueue<>();
+    private int presses;
     /** Null entries can't be queued, so a wait is this marker */
     private static final Runnable FRAME = () -> {
     };
@@ -323,7 +324,15 @@ public final class GestureMouseInput implements MouseInput, TouchGestures.Output
             MouseButtonEvent evt = new MouseButtonEvent(button, pressed, x, y);
             evt.setTime(getInputTimeNanos());
             listener.onMouseButtonEvent(evt);
+            if (pressed) {
+                presses++;
+            }
         });
+    }
+
+    /** How often a button went down so far. For the game's thread */
+    public int getPresses() {
+        return presses;
     }
 
     @Override

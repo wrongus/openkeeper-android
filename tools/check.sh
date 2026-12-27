@@ -52,19 +52,23 @@ if [ -n "$ONLY_LOOK" ]; then
     adb logcat -d -b crash | head -40
 fi
 [ -n "$ONLY_LOOK" ] && { adb logcat -d -b crash | head -60; exit 0; }
+adb shell wm size 720x1600; adb shell wm density 320; sleep 3 # The game's menus need the space of a real phone
 adb shell am start -n $P/okandroid.app.CheckActivity > /dev/null
-for i in $(seq 70); do
+for i in $(seq 110); do
     sleep 4
     adb shell cat /data/data/$P/files/game.log > game.log 2>/dev/null
     grep -q FINISHED game.log && break
     TOP=$(adb shell dumpsys activity activities | grep -m1 -i 'ResumedActivity')
     case "$TOP" in *CheckActivity*) ;; *) echo "covered by: $TOP"; adb shell am start -f 0x20020000 -n $P/okandroid.app.CheckActivity > /dev/null ;; esac
     case $i in 5|9|14) shot "game$i" ;; esac
+    for page in $(grep -o 'ok: look at .*' game.log | sed 's/.* //'); do # They hold still for a while
+        [ -e "$page.png" ] || shot "$page"
+    done
 done
 sleep 2; shot end
 echo "=== game log"; cat game.log
 echo "=== crashes"; adb logcat -d -b crash | head -80; grep -A6 "queued task failed" game.log | head -40
-adb shell am force-stop $P
+adb shell am force-stop $P; adb shell wm size reset; adb shell wm density reset
 adb shell am start -n $P/okandroid.app.TestsActivity > /dev/null
 for i in $(seq 240); do
     sleep 5

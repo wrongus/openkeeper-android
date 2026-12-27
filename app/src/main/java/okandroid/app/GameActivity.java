@@ -7,6 +7,7 @@ import android.hardware.input.InputManager;
 import android.opengl.GLSurfaceView;
 import android.os.Bundle;
 import android.os.Process;
+import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -16,7 +17,11 @@ import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.window.OnBackInvokedDispatcher;
 import com.jme3.audio.AudioRenderer;
 import com.jme3.input.KeyInput;
@@ -28,6 +33,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import okandroid.input.GestureMouseInput;
 import okandroid.log.Logger;
 import okandroid.log.Logs;
@@ -43,7 +49,7 @@ public class GameActivity extends Activity implements SystemListener {
     final TouchBridge bridge = new TouchBridge();
     Main app;
     private GLSurfaceView view;
-    private GestureMouseInput input;
+    GestureMouseInput input;
     private ControllerInput controller;
     private volatile boolean initialized;
     private volatile boolean failed;
@@ -105,7 +111,42 @@ public class GameActivity extends Activity implements SystemListener {
         getSystemService(InputManager.class).registerInputDeviceListener(devices, null);
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 () -> input.postKeyPress(KeyInput.KEY_ESCAPE));
+        bridge.setTextPrompt((text, then) -> runOnUiThread(() -> askForText(text, then)));
         hideBars();
+    }
+
+    /** The game has no keyboard of its own for its text fields */
+    private void askForText(String text, Consumer<String> then) {
+        if (isFinishing()) {
+            return;
+        }
+        // The letting go would go to the other window
+        input.postCancel();
+        controller.release();
+        // One row at the top, a keyboard leaves little more in landscape
+        EditText field = new EditText(this);
+        field.setText(text);
+        field.setSelectAllOnFocus(true);
+        field.setSingleLine();
+        field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        Button ok = new Button(this);
+        ok.setText("OK");
+        LinearLayout row = new LinearLayout(this);
+        int space = Math.round(12 * getResources().getDisplayMetrics().density);
+        row.setPadding(space, space / 2, space, space / 2);
+        row.addView(field, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(ok);
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(row).create();
+        ok.setOnClickListener(v -> {
+            then.accept(field.getText().toString());
+            dialog.dismiss();
+        });
+        field.setOnEditorActionListener((v, action, event) -> ok.performClick());
+        dialog.getWindow().setGravity(Gravity.TOP);
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        dialog.setOnDismissListener(d -> hideBars());
+        dialog.show();
+        field.requestFocus();
     }
 
     private final InputManager.InputDeviceListener devices = new InputManager.InputDeviceListener() {
@@ -246,6 +287,7 @@ public class GameActivity extends Activity implements SystemListener {
         }
         try {
             bridge.refresh();
+            bridge.watchTextFields(input.getPresses());
             app.update();
         } catch (RuntimeException | Error e) {
             handleError("The game crashed", e);

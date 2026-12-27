@@ -1,14 +1,20 @@
 package okandroid.app;
 
+import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inspector.WindowInspector;
+import android.widget.EditText;
 import com.jme3.app.state.AbstractAppState;
 import com.jme3.app.state.AppState;
 import com.jme3.asset.AssetInfo;
 import com.jme3.asset.AssetKey;
 import com.jme3.asset.AssetLocator;
 import com.jme3.asset.AssetManager;
-import android.view.KeyEvent;
-import android.view.MotionEvent;
-import android.view.View;
 import com.jme3.input.KeyInput;
 import com.jme3.input.controls.ActionListener;
 import com.jme3.input.controls.KeyTrigger;
@@ -29,16 +35,28 @@ import com.jme3.texture.Texture2D;
 import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
 import de.lessvoid.nifty.Nifty;
+import de.lessvoid.nifty.controls.ListBox;
+import de.lessvoid.nifty.controls.TextField;
+import de.lessvoid.nifty.elements.Element;
+import de.lessvoid.nifty.screen.Screen;
+import de.lessvoid.nifty.screen.ScreenController;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.ListResourceBundle;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 import okandroid.awt.image.BufferedImage;
 import okandroid.imageio.ImageIO;
 import okandroid.log.Logger;
@@ -50,6 +68,8 @@ import toniarts.openkeeper.game.network.NetworkServer;
 import toniarts.openkeeper.game.state.EndGameState;
 import toniarts.openkeeper.game.state.MainMenuState;
 import toniarts.openkeeper.game.state.PlayerScreenController;
+import toniarts.openkeeper.game.state.PlayerState;
+import toniarts.openkeeper.game.state.SavedGames;
 import toniarts.openkeeper.game.state.loading.SingleBarLoadingState;
 
 /**
@@ -114,6 +134,7 @@ public final class CheckActivity extends GameActivity {
             app.getViewPort().addProcessor(gamma);
         });
         levelEnd();
+        savedGames(nifty);
         add("main menu again", () -> {
             app.getGuiNode().detachAllChildren(); // The title screen would cover it
             nifty.gotoScreen("start");
@@ -169,6 +190,7 @@ public final class CheckActivity extends GameActivity {
     @Override
     public void update() {
         try {
+            bridge.watchTextFields(input.getPresses());
             bridge.refresh(); // Like the real game does, the on-screen buttons follow it
             app.update();
         } catch (Throwable e) {
@@ -275,6 +297,171 @@ public final class CheckActivity extends GameActivity {
                 throw new IllegalStateException("The space key did not arrive");
             }
         });
+    }
+
+    /** The game's own takes a running game */
+    public static final class NoController implements ScreenController {
+
+        @Override
+        public void bind(Nifty nifty, Screen screen) {
+        }
+
+        @Override
+        public void onStartScreen() {
+        }
+
+        @Override
+        public void onEndScreen() {
+        }
+    }
+
+    /** The load and save pages with a few made-up saves. What is behind them is tested in TestsActivity */
+    private void savedGames(Nifty nifty) {
+        AtomicReference<PlayerScreenController> menu = new AtomicReference<>();
+        add("load game screen", () -> {
+            fakeSaves();
+            app.getGuiNode().detachAllChildren(); // The title screen would cover it
+            nifty.gotoScreen("loadSavedGame");
+        });
+        pages("load-screen");
+        add("load game screen's list", () -> {
+            ListBox<?> table = nifty.getCurrentScreen().findNiftyControl("savedGamesTable", ListBox.class);
+            expect(3, table.itemCount());
+        });
+        add("load page", () -> {
+            Field unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
+            unsafe.setAccessible(true);
+            PlayerState state = (PlayerState) unsafe.getType().getMethod("allocateInstance", Class.class)
+                    .invoke(unsafe.get(null), PlayerState.class);
+            Field stateApp = PlayerState.class.getDeclaredField("app");
+            stateApp.setAccessible(true);
+            stateApp.set(state, app);
+            menu.set(new PlayerScreenController(state, nifty));
+            try (InputStream in = getClass().getResourceAsStream("/Interface/GameHUD.xml")) {
+                String xml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                nifty.addXml(new ByteArrayInputStream(xml.replace(PlayerScreenController.class.getName() + "\"", NoController.class.getName() + "\"")
+                        .getBytes(StandardCharsets.UTF_8)));
+            }
+            nifty.gotoScreen("hud");
+        });
+        add("wait", () -> { });
+        add("open the load page", () -> {
+            nifty.getScreen("hud").findElementById("optionsMenu").setVisible(true);
+            menu.get().pauseMenuNavigate("LOAD", null, null, null);
+        });
+        add("wait", () -> { });
+        add("select a save", () -> {
+            nifty.getScreen("hud").findNiftyControl("savedGames", ListBox.class).selectItemByIndex(1);
+            menu.get().update(0.01f);
+        });
+        pages("load-page");
+        add("ask for deleting", () -> menu.get().deleteGame());
+        pages("delete-page");
+        add("delete", () -> menu.get().deleteGameConfirmed());
+        add("wait", () -> { });
+        add("open the save page", () -> {
+            expect(2, SavedGames.list().size());
+            menu.get().pauseMenuNavigate("SAVE", null, null, null);
+        });
+        add("wait", () -> { });
+        add("select another save", () -> {
+            nifty.getScreen("hud").findNiftyControl("savedGames", ListBox.class).selectItemByIndex(1);
+            menu.get().update(0.01f);
+            expect("Level 3: Stand-in", nifty.getScreen("hud").findNiftyControl("saveGameName", TextField.class).getRealText());
+        });
+        pages("save-page");
+        add("tap the name", () -> {
+            Element field = nifty.getScreen("hud").findElementById("saveGameName");
+            float scale = view().getWidth() / (float) app.getContext().getSettings().getWidth();
+            float x = (field.getX() + field.getWidth() / 2f) * scale;
+            float y = (field.getY() + field.getHeight() / 2f) * scale;
+            Logs.write(Logger.Level.INFO, "Check", "Tap at " + x + ", " + y + ", scale " + scale, null);
+            tap(x, y);
+        });
+        for (int i = 0; i < 8; i++) {
+            add("wait", () -> Thread.sleep(200));
+        }
+        pages("name-prompt");
+        add("enter a name", () -> runOnUiThread(() -> {
+            for (View root : WindowInspector.getGlobalWindowViews()) {
+                EditText text = find(root, EditText.class);
+                if (text != null) {
+                    text.setText("My dungeon");
+                    text.onEditorAction(EditorInfo.IME_ACTION_DONE);
+                }
+            }
+        }));
+        for (int i = 0; i < 4; i++) {
+            add("wait", () -> Thread.sleep(200));
+        }
+        add("the name arrived", () -> Logs.write(Logger.Level.INFO, "Check", input.getPresses() + " presses, pointer at "
+                + app.getInputManager().getCursorPosition() + " of " + app.getContext().getSettings().getHeight() + ", focus "
+                + nifty.getCurrentScreen().getFocusHandler(), null));
+        add("the name arrived", () -> expect("My dungeon",
+                nifty.getScreen("hud").findNiftyControl("saveGameName", TextField.class).getRealText()));
+        add("save without a level", () -> menu.get().saveGame());
+        pages("save-page-2");
+    }
+
+    /** Holds still for a picture, see tools/check.sh */
+    private void pages(String name) {
+        for (int i = 0; i < 3; i++) {
+            add("wait", () -> { });
+        }
+        add("look at " + name, () -> { });
+        add("wait", () -> Thread.sleep(10_000));
+    }
+
+    private View view() {
+        return getWindow().getDecorView();
+    }
+
+    private void tap(float x, float y) {
+        runOnUiThread(() -> {
+            long now = SystemClock.uptimeMillis();
+            MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+            down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            view().dispatchTouchEvent(down);
+            MotionEvent up = MotionEvent.obtain(now, now + 60, MotionEvent.ACTION_UP, x, y, 0);
+            up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            view().postDelayed(() -> view().dispatchTouchEvent(up), 60);
+        });
+    }
+
+    private static <T> T find(View view, Class<T> type) {
+        if (type.isInstance(view)) {
+            return type.cast(view);
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                T found = find(group.getChildAt(i), type);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void fakeSaves() {
+        File folder = new File(AppDirs.home(), "saves");
+        folder.mkdirs();
+        for (int i = 1; i < 4; i++) {
+            try (DataOutputStream out = new DataOutputStream(new FileOutputStream(new File(folder, i + ".save")))) {
+                out.writeInt(0x4F4B5347);
+                out.writeInt(1);
+                out.writeUTF("Level " + i + ": Stand-in");
+                out.writeLong(System.currentTimeMillis() - i * 5_000_000L);
+                out.writeInt(i * 1500);
+                out.writeUTF("Level" + i);
+                out.writeUTF("Level");
+                out.writeInt(i);
+                out.writeUTF("");
+                out.writeInt(0);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
     }
 
     /** Reads answers like GitHub's. */

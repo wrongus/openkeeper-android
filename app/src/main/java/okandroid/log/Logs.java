@@ -21,6 +21,7 @@ public final class Logs {
     private static final long MAX_BYTES = 4L * 1024 * 1024;
     private static Writer out;
     private static long written;
+    private static final int[] COUNTS = new int[Logger.Level.values().length];
 
     private Logs() {
     }
@@ -44,6 +45,7 @@ public final class Logs {
     }
 
     public static synchronized void write(Logger.Level level, String name, String msg, Throwable thrown) {
+        COUNTS[level.ordinal()]++;
         String line = level + " " + name.substring(name.lastIndexOf('.') + 1) + ": " + msg;
         if (thrown != null) {
             StringWriter trace = new StringWriter();
@@ -62,6 +64,11 @@ public final class Logs {
         } catch (IOException e) {
             out = null;
         }
+    }
+
+    /** How many lines of this level there were since the start */
+    public static synchronized int count(Logger.Level level) {
+        return COUNTS[level.ordinal()];
     }
 
     /** Also collect what jMonkeyEngine and Nifty log through java.util.logging. */
