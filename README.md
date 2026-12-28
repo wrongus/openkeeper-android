@@ -13,7 +13,7 @@ Every build installs over the last one and keeps the converted game.
 
 ## Bring in the game
 
-1. Install Dungeon Keeper 2 on a PC.
+1. Install Dungeon Keeper 2 on PC.
 2. Copy the installed folder (the one with `Data` in it) to the phone over USB, or zip it and copy the zip.
 3. In the app, choose the folder or the zip. The files are copied and converted once, which takes several minutes.
    You can delete your copy from the phone afterwards.
