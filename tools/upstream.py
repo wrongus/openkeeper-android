@@ -4,6 +4,7 @@ upstream.py find          prints the commit in use and OpenKeeper's newest one
 upstream.py set COMMIT    puts a commit into upstream.properties
 upstream.py message COMMIT  prints a commit message for that, with OpenKeeper's changes
 upstream.py notes         prints the notes of a release
+upstream.py version RUN   prints the version of the build with that number
 """
 import re
 import subprocess
@@ -16,6 +17,12 @@ FILE = Path(__file__).resolve().parent.parent / "upstream.properties"
 
 def prop(name):
     return re.search(rf"^{name}=(\S+)$", FILE.read_text(), re.M).group(1)
+
+
+def version(run):
+    text = (FILE.parent / "version.properties").read_text()
+    base, first = (re.search(rf"^{name}=([\d.]+)$", text, re.M).group(1) for name in ("version", "first"))
+    return f"{base}.{max(0, run - int(first))}"
 
 
 def git(*args):
@@ -35,6 +42,9 @@ def titles(old, new):
 
 
 def main(command, *args):
+    if command == "version":
+        print(version(int(args[0])))
+        return
     if args and not re.fullmatch(r"[0-9a-f]{40}", args[0]):
         sys.exit(f"Not a commit: {args[0]}")
     if command == "find":

@@ -251,6 +251,14 @@ public final class SetupActivity extends Activity {
         }
     }
 
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** The browser downloads it, and Android asks whether to install it */
     private void download() {
         Updates found = updates;
@@ -267,11 +275,11 @@ public final class SetupActivity extends Activity {
         Updates found = updates;
         boolean newer = found != null && found.download() != null && found.build() > build();
         update.setVisibility(newer ? View.VISIBLE : View.GONE);
-        update.setText(newer ? "Update to build " + found.build() : "");
+        update.setText(newer ? "Update to " + found.version() : "");
         update.setEnabled(!working);
         check.setEnabled(!checking);
 
-        StringBuilder text = new StringBuilder("This is build " + build() + ", made from OpenKeeper "
+        StringBuilder text = new StringBuilder("This is version " + version() + ", made from OpenKeeper "
                 + about("source").substring(0, 7) + ".\n");
         if (checking) {
             text.append("Checking for updates...");
@@ -280,16 +288,16 @@ public final class SetupActivity extends Activity {
         } else if (found != null) {
             int count = found.pending().size();
             if (newer) {
-                text.append("Build ").append(found.build()).append(" is out.");
+                text.append("Version ").append(found.version()).append(" is out.");
             } else if (count == 0) {
                 text.append("It is up to date with OpenKeeper.");
             } else {
-                text.append("It is the newest build.");
+                text.append("It is the newest version.");
             }
             if (count > 0) {
                 text.append("\n\nOpenKeeper has ").append(count).append(found.more() ? " or more" : "")
                         .append(count == 1 && !found.more() ? " change" : " changes")
-                        .append(" that no build has yet. GitHub tries them once a day, and an update shows up here if they work:");
+                        .append(" that no version has yet. GitHub tries them once a day, and an update shows up here if they work:");
                 for (String title : found.pending().subList(0, Math.min(count, 8))) {
                     text.append("\n\u2022 ").append(title);
                 }

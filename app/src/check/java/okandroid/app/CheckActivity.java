@@ -514,16 +514,16 @@ public final class CheckActivity extends GameActivity {
             String mine = "a".repeat(40);
             String built = "b".repeat(40);
             String url = "https://github.com/me/app/releases/download/build-12/OpenKeeper-12.apk";
-            String release = "{\"tag_name\":\"build-12\",\"body\":\"OpenKeeper source: " + built + "\",\"assets\":["
+            String release = "{\"tag_name\":\"build-12\",\"name\":\"0.8.3\",\"body\":\"OpenKeeper source: " + built + "\",\"assets\":["
                     + "{\"browser_download_url\":\"https://example.com/other.apk\"},{\"browser_download_url\":\"" + url + "\"}]}";
             String commits = "[" + commit("c".repeat(40), "Newest (#7)\\n\\nLonger text") + "," + commit(built, "Built") + ","
                     + commit(mine, "Mine") + "]";
-            expect(new Updates(12, url, java.util.List.of("Newest"), false), Updates.parse("me/app", mine, release, commits));
+            expect(new Updates(12, "0.8.3", url, java.util.List.of("Newest"), false), Updates.parse("me/app", mine, release, commits));
             // The builds before this feature don't tell what they are made from
-            expect(new Updates(12, url, java.util.List.of("Newest", "Built"), false),
+            expect(new Updates(12, "0.8.3", url, java.util.List.of("Newest", "Built"), false),
                     Updates.parse("me/app", mine, release.replace("source", "x"), commits));
-            expect(new Updates(12, null, java.util.List.of("Newest", "Built", "Mine"), true),
-                    Updates.parse("you/app", "d".repeat(40), release.replace("source", "x"), commits));
+            expect(new Updates(12, "build 12", null, java.util.List.of("Newest", "Built", "Mine"), true),
+                    Updates.parse("you/app", "d".repeat(40), release.replace("source", "x").replace("0.8.3", "Build 12"), commits));
         });
     }
 

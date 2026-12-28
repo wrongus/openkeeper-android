@@ -3,6 +3,7 @@ name: Check on Android
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md']
   workflow_dispatch:
   workflow_call:
     inputs:

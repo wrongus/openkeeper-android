@@ -26,7 +26,7 @@ public final class LookActivity extends Activity {
                 set(SetupActivity.class, null, "message", working ? "Converting textures" : "");
                 set(SetupActivity.class, null, "percent", working ? 42 : -1);
                 set(SetupActivity.class, null, "checkedAt", android.os.SystemClock.elapsedRealtime());
-                set(SetupActivity.class, null, "updates", new Updates(999, "https://example.com",
+                set(SetupActivity.class, null, "updates", new Updates(999, "0.9.0", "https://example.com",
                         List.of("Creatures take their pay on time", "Doors close behind imps"), false));
                 startActivity(new Intent(this, SetupActivity.class));
                 finish();

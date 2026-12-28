@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main, master]
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
@@ -21,10 +22,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
+      - name: Work out the version
+        run: echo "VERSION=$(python3 tools/upstream.py version "$GITHUB_RUN_NUMBER")" >> "$GITHUB_ENV"
       - name: Build
         run: gradle --no-daemon --stacktrace testReleaseUnitTest assembleRelease
       - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk "OpenKeeper-${{ github.run_number }}.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk "OpenKeeper-$VERSION.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: OpenKeeper-APK
@@ -34,6 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 tools/upstream.py notes > notes.md
-          gh release create "build-${{ github.run_number }}" "OpenKeeper-${{ github.run_number }}.apk" \
-            --target "$GITHUB_SHA" --title "Build ${{ github.run_number }}" \
+          # The tag keeps the plain number, builds before 0.8 only find updates by it
+          gh release create "build-${{ github.run_number }}" "OpenKeeper-$VERSION.apk" \
+            --target "$GITHUB_SHA" --title "$VERSION" \
             --notes-file notes.md

@@ -4,6 +4,8 @@ plugins {
 
 def upstream = new Properties()
 file("$rootDir/upstream.properties").withInputStream { upstream.load(it) }
+def version = new Properties()
+file("$rootDir/version.properties").withInputStream { version.load(it) }
 def upstreamDir = file("$rootDir/upstream")
 def ported = layout.buildDirectory.dir('ported').get().asFile
 def jme = '3.10.0-stable'
@@ -17,7 +19,7 @@ android {
         minSdk 36 // The game uses Java library parts that came with Android 16
         targetSdk 36
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
-        versionName "0.1.${versionCode}"
+        versionName "${version.version}.${Math.max(0, versionCode - (version.first as int))}"
         manifestPlaceholders = [upstreamCommit: upstream.commit,
                                 repository: System.getenv('GITHUB_REPOSITORY') ?: 'wrongus/openkeeper-android']
     }

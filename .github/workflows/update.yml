@@ -31,8 +31,8 @@ jobs:
           python3 tools/upstream.py find | tee found
           . ./found
           if [ "$old" = "$new" ]; then echo "Nothing new"; exit; fi
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && gh issue list --state open --author 'app/github-actions' --json title,body \
-              --jq '.[] | select(.title == env.TITLE) | .body' | grep -q "$new"; then
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D" --jq \
+              '.[] | select(.title == env.TITLE) | .body' | grep -q "$new"; then
             echo "This version did not work, waiting for a newer one"; exit
           fi
           echo "upstream=$new" >> "$GITHUB_OUTPUT"
@@ -72,7 +72,7 @@ jobs:
         run: gh workflow run build.yml --ref "$GITHUB_REF_NAME"
       - name: Close the issue about an earlier version
         run: |
-          for n in $(gh issue list --state open --author 'app/github-actions' --json number,title --jq '.[] | select(.title == env.TITLE) | .number'); do
+          for n in $(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D" --jq '.[] | select(.title == env.TITLE) | .number'); do
             gh issue close "$n" --comment "OpenKeeper $UPSTREAM works."
           done
 
@@ -91,5 +91,5 @@ jobs:
       - name: Open an issue, or update it
         run: |
           BODY="The app could not be built or did not pass its checks with OpenKeeper $UPSTREAM, so no build was published. The last build still works. Log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          N=$(gh issue list --state open --author 'app/github-actions' --json number,title --jq '[.[] | select(.title == env.TITLE) | .number][0] // empty')
+          N=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D" --jq '[.[] | select(.title == env.TITLE) | .number][0] // empty')
           if [ -n "$N" ]; then gh issue edit "$N" --body "$BODY"; else gh issue create --title "$TITLE" --body "$BODY"; fi

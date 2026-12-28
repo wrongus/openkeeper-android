@@ -18,12 +18,13 @@ import org.json.JSONObject;
  * Asks GitHub for a newer build of this app, and for changes in OpenKeeper's
  * source that no build has yet.
  *
- * @param build the newest build's number
+ * @param build the newest build's number, which Android goes by
+ * @param version what it is called, like 0.8.0
  * @param download where its APK is, null if there is none
  * @param pending the titles of OpenKeeper's changes that are not in the newest build, newest first
  * @param more whether there are even more than those
  */
-record Updates(int build, String download, List<String> pending, boolean more) {
+record Updates(int build, String version, String download, List<String> pending, boolean more) {
 
     private static final String API = "https://api.github.com/repos/";
     private static final String OPENKEEPER = "tonihele/OpenKeeper";
@@ -44,6 +45,8 @@ record Updates(int build, String download, List<String> pending, boolean more) {
         JSONObject release = new JSONObject(releaseJson);
         String tag = release.getString("tag_name");
         int build = tag.matches("build-\\d{1,9}") ? Integer.parseInt(tag.substring(6)) : 0;
+        String name = release.optString("name");
+        String version = name.matches("\\d{1,5}(\\.\\d{1,5}){1,3}") ? name : "build " + build;
         String download = null;
         JSONArray assets = release.getJSONArray("assets");
         for (int i = 0; i < assets.length(); i++) {
@@ -66,7 +69,7 @@ record Updates(int build, String download, List<String> pending, boolean more) {
                 pending.add(title.replaceAll("\\s*\\(#\\d+\\)$", ""));
             }
         }
-        return new Updates(build, download, List.copyOf(pending), !found);
+        return new Updates(build, version, download, List.copyOf(pending), !found);
     }
 
     private static String get(String url) throws IOException {
