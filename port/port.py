@@ -223,9 +223,7 @@ def patch_portal_effects(t):
 
 # Tests of the parts that the port leaves out or replaces
 DROP_TESTS = ["tools/hdtextures/", "game/sound/AudioOutputTest.java", "tools/convert/map/EffectInspectorTest.java",
-              "tools/convert/map/AnimatedTextureFramesTest.java", "tools/convert/map/SpriteEffectPlaybackTest.java",
-              # These make objects without a constructor, with sun.reflect
-              "game/state/MoviePathCaseTest.java", "game/controller/GameControllerPortalGemTest.java"]
+              "tools/convert/map/AnimatedTextureFramesTest.java", "tools/convert/map/SpriteEffectPlaybackTest.java"]
 
 
 def port_tests(upstream, out):
@@ -237,6 +235,9 @@ def port_tests(upstream, out):
         if any(name.removeprefix(PKG).startswith(d) for d in DROP_TESTS):
             continue
         text = file.read_text(encoding="utf-8").replace("\r\n", "\n")
+        if "import sun.reflect." in text:
+            print(f"Left out {name}, Android has no sun.reflect")
+            continue
         for pattern, new in RENAMES:
             text = re.sub(pattern, new, text)
         text = text.replace("InvocationHandler.invokeDefault(", "okandroid.app.TestsActivity.invokeDefault(")
