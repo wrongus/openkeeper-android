@@ -21,11 +21,6 @@ Every build installs over the last one and keeps the converted game.
 3. In the app, choose the folder or the zip. The files are copied and converted once, which takes several minutes.
    You can delete your copy from the phone afterwards.
 
-## Sideways or upright
-
-Pick how you hold the phone under **Options** on the start screen. Upright, the rooms, spells and creatures are below the map
-instead of next to it, and the view reaches further up and down. It takes effect the next time you press **Play**.
-
 ## Controls
 
 | In the dungeon | |
@@ -41,15 +36,15 @@ instead of next to it, and the view reaches further up and down. It takes effect
 | **Debriefing** button | Shows up when a level is over and the game says to press Space |
 | Back gesture | Game menu, or skip a movie |
 
-| Inside a creature | |
+| Possession Controls | |
 | --- | --- |
-| Stick | Walk, push to the rim to run |
+| Vitrual Stick | Walk, push to the rim to run |
 | Drag | Look around |
 | Tap, or hold **Attack** | Attack |
 | **Fight**, **Spell 1-3** | Choose the attack |
 | **Leave** | Leave the creature |
 
-## Game controller
+## Gamepad
 
 Connect one over Bluetooth or USB. The on-screen buttons go away while it is in use, and come back with a touch.
 
