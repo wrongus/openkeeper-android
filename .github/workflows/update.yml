@@ -2,7 +2,7 @@ name: Follow OpenKeeper
 
 on:
   schedule:
-    - cron: '23 10 * * *'
+    - cron: '0 6 * * *' # Midnight in US Central standard time
   workflow_dispatch:
 
 concurrency: follow-openkeeper
