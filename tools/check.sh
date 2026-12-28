@@ -80,6 +80,9 @@ for i in $(seq 60); do
     done
 done
 echo "=== upright game log"; cat upright.log
+adb shell am force-stop $P; adb shell rm /data/data/$P/files/game.log # The real one, which gives up without a game
+adb shell am start -n $P/okandroid.app.UprightActivity --ez portrait true > /dev/null; sleep 12
+echo "=== sizes of a game that starts upright"; adb shell cat /data/data/$P/files/game.log | grep "Screen "
 echo "=== crashes"; adb logcat -d -b crash | head -80; grep -A6 "queued task failed" game.log | head -40
 adb shell am force-stop $P; adb shell wm size reset; adb shell wm density reset
 adb shell am start -n $P/okandroid.app.TestsActivity > /dev/null
