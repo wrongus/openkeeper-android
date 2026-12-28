@@ -1,10 +1,8 @@
 # OpenKeeper for Android
 
-An Android app that plays Dungeon Keeper 2 through [OpenKeeper](https://github.com/tonihele/OpenKeeper),
-the open-source remake, with touch controls. It is unofficial, and it contains no game files:
-you need your own copy of Dungeon Keeper 2, for example from GOG.
+Android-based app for OpenKeeper updated daily with newest updates to the core
 
-Needs Android 16 and a 64-bit ARM phone.
+Tested on Android 16 with ARM processor. Happy
 
 **State: early.** Importing and converting the game works on a phone, playing is being tried out.
 OpenKeeper itself is also unfinished, so parts of the original game are missing or differ.
@@ -65,38 +63,9 @@ Connect one over Bluetooth or USB. The on-screen buttons go away while it is in 
 
 In menus both sticks move the hand, **A** selects and **B** goes back.
 
-## Saving
-
-Open the game menu and pick **Save**. Tap the name to change it, or select an older save to replace it. **Load** in the same
-menu brings a save back, and so does **Load game** in the main menu.
-
-It works for every level that you play alone, not for games over the network. The saves stay when you update the app, but
-Android deletes them when you uninstall it.
-
 ## If something goes wrong
 
-Use **Share log files** on the start screen. `game.log` holds the last run, `setup.log` the import and conversion.
-
-## How it works
-
-- `port/port.py` takes OpenKeeper's source at the commit in `upstream.properties`, leaves out the desktop windows,
-  and changes the few places Android can't handle. It stops with a message if OpenKeeper changed underneath an edit.
-- `port/overlay` replaces whole OpenKeeper files, and adds the bridge to the touch controls.
-- `port.py` also makes the upright menus and in-game interface out of OpenKeeper's own, see `portrait_hud` and `portrait_menu`.
-- `app/src/main/java/okandroid` has the app itself and stand-ins for Java parts that Android lacks.
-
-- "Check on Android" (`tools/check.sh`) runs the `check` build on an emulator after each push. Android checks all
-  classes, then `CheckActivity` starts the engine and tries the menus, shaders, network and sound without game files.
-
-- "Follow OpenKeeper" (`.github/workflows/update.yml`) looks for new changes in OpenKeeper once a day. It runs the
-  checks above with them. If they pass, it puts the new commit in `upstream.properties` and publishes a build. If not,
-  nothing gets published, and it opens an issue. It leaves that version alone until there is a newer one, or until you
-  start it by hand under Actions. Disable the workflow there to stay on one version.
-- The app's start screen asks GitHub for the newest build, and for OpenKeeper's changes that aren't in one yet.
-
-`app/sideload.keystore` and its password are public on purpose. They only make builds updatable. Use your own key,
-kept out of the repository, before sharing builds with other people.
-
+Use Share Log Files, and post an issue on git
 ## Licence
 
 The letters are [Grenze and Grenze Gotisch](https://github.com/Omnibus-Type) under the SIL Open Font License, see `app/src/main/assets/fonts`.
