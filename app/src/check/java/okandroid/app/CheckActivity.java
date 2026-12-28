@@ -126,6 +126,7 @@ public final class CheckActivity extends GameActivity {
             nifty.addXml(getClass().getResourceAsStream(Portrait.layout("GameHUD"))); // Showing it takes a running game
         });
         if (Portrait.isOn()) { // A second round, only for what is different
+            titlePicture();
             savedGames(nifty);
             upright(nifty);
             add("done", () -> Logs.write(Logger.Level.INFO, "Check", "FINISHED with " + failures + " failures", null));
@@ -444,6 +445,33 @@ public final class CheckActivity extends GameActivity {
 
     private static String place(Element e) {
         return e.getX() + ", " + e.getY() + ", " + e.getWidth() + " x " + e.getHeight();
+    }
+
+    /** It has to follow the screen, which begins sideways and may fold */
+    private void titlePicture() {
+        com.jme3.system.AppSettings size = toniarts.openkeeper.Main.getUserSettings().getAppSettings();
+        add("title picture", () -> pictureFits(app.getContext().getSettings().getWidth(), app.getContext().getSettings().getHeight()));
+        add("turn the screen", () -> size.setResolution(1600, 720));
+        add("title picture sideways", () -> pictureFits(1600, 720));
+        add("turn it back", () -> size.setResolution(app.getContext().getSettings().getWidth(), app.getContext().getSettings().getHeight()));
+        add("title picture upright", () -> pictureFits(app.getContext().getSettings().getWidth(), app.getContext().getSettings().getHeight()));
+        add("only the title picture", () -> nifty().gotoScreen("empty"));
+        pages("title");
+    }
+
+    private Nifty nifty() {
+        return app.getNifty();
+    }
+
+    private void pictureFits(int width, int height) {
+        com.jme3.scene.Spatial picture = app.getGuiNode().getChild("TitleScreen");
+        com.jme3.bounding.BoundingBox box = (com.jme3.bounding.BoundingBox) picture.getWorldBound();
+        float left = box.getCenter().x - box.getXExtent();
+        float bottom = box.getCenter().y - box.getYExtent();
+        boolean fills = Math.abs(box.getXExtent() * 2 - width) < 2 || Math.abs(box.getYExtent() * 2 - height) < 2;
+        if (!fills || left < -1 || bottom < -1 || Math.abs(box.getCenter().x - width / 2f) > 2 || Math.abs(box.getCenter().y - height / 2f) > 2) {
+            throw new IllegalStateException("The picture is at " + box + " on " + width + " x " + height);
+        }
     }
 
     /** Holds still for a picture, see tools/check.sh */

@@ -185,6 +185,18 @@ def patch_loading_state(t):
     # Start loading when the state is set up, not from the constructor
     t = replace(t, "        loadingThread.start();\n", "", w)
     t = replace(t, "        setupTitleScreen();\n    }", "        setupTitleScreen();\n\n        loadingThread.start();\n    }", w)
+    # The screen may change its size meanwhile, when the phone turns or folds
+    t = replace(t, "    private Node titleScreen;\n", "    private Node titleScreen;\n    private int shownWidth;\n    private int shownHeight;\n", w)
+    t = replace(t, "        imageWidth = (int) (height * imageRatio);\n",
+                "        shownWidth = width;\n        shownHeight = height;\n        imageWidth = (int) (height * imageRatio);\n", w)
+    t = replace(t, "    @Override\n    public void update(float tpf) {", """    /**
+     * Something on top of the picture has to follow it
+     */
+    protected void placeBars() {
+    }
+
+    @Override
+    public void update(float tpf) {""", w)
     # Finish when the states that got attached while loading are set up as well. States get
     # set up at the start of a frame's update, so one whole update has to pass in between
     t = replace(t, "    private final Thread loadingThread;\n", """    private final Thread loadingThread;
@@ -192,6 +204,12 @@ def patch_loading_state(t):
     private int updatesSinceLoaded = 0;
 """, w)
     t = replace(t, "    public void update(float tpf) {\n\n    }", """    public void update(float tpf) {
+        if (Main.getUserSettings().getAppSettings().getWidth() != shownWidth
+                || Main.getUserSettings().getAppSettings().getHeight() != shownHeight) {
+            app.getGuiNode().detachChild(titleScreen);
+            setupTitleScreen();
+            placeBars();
+        }
         if (loaded && ++updatesSinceLoaded == 2) {
             app.enqueue(() -> {
 
@@ -534,7 +552,15 @@ def patch_main_menu_screen(t):
 def patch_loading_bar(t):
     """With black above and below the picture, the bar was too low by that much"""
     height = "(Main.getUserSettings().getAppSettings().getHeight() - imageHeight) / 2"
-    return replace(t, f"imageHeight - ({height} + imageHeight", f"imageHeight + {height} - (imageHeight", "loading bar")
+    t = replace(t, f"imageHeight - ({height} + imageHeight", f"imageHeight + {height} - (imageHeight", "loading bar")
+    # Also place them anew when the picture moves
+    if "progressBars" in t:
+        clear = "        progressBars.forEach(this.app.getGuiNode()::detachChild);\n        progressBars.clear();\n"
+    else:
+        clear = "        if (progressBar != null) {\n            this.app.getGuiNode().detachChild(progressBar);\n        }\n"
+        t = replace(t, "new Quad(0, imageHeight * BAR_HEIGHT)", "new Quad(imageWidth * BAR_WIDTH * progress / 100f, imageHeight * BAR_HEIGHT)", "loading bar")
+    return replace(t, "        super.initialize(stateManager, app);\n", "        super.initialize(stateManager, app);\n        placeBars();\n    }\n\n"
+                   "    @Override\n    protected void placeBars() {\n" + clear, "loading bar")
 
 
 def patch_cinematic(t):

@@ -64,7 +64,7 @@ public class GameActivity extends Activity implements SystemListener {
         super.onCreate(null);
         boolean portrait = getIntent().getBooleanExtra("portrait", false);
         Portrait.set(portrait);
-        if (portrait) { // The manifest says landscape
+        if (portrait) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -102,7 +102,9 @@ public class GameActivity extends Activity implements SystemListener {
         view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int w = r - l;
             int h = b - t;
-            if (w > 0 && h > 0 && (w != or - ol || h != ob - ot)) {
+            // While the phone still turns, the size is that of the other way
+            boolean turning = Portrait.isOn() && w > h;
+            if (!turning && w > 0 && h > 0 && (w != or - ol || h != ob - ot)) {
                 v.post(() -> setSize(w, h, height));
             }
         });
@@ -284,6 +286,7 @@ public class GameActivity extends Activity implements SystemListener {
 
     @Override
     public void reshape(int width, int height) {
+        Logs.write(Logger.Level.INFO, "GameActivity", "Screen " + width + " x " + height, null);
         app.reshape(width, height);
     }
 

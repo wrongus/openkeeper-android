@@ -519,9 +519,10 @@ public final class SetupActivity extends Activity {
             work(0, null);
             return;
         }
-        startActivity(new Intent(this, GameActivity.class)
+        boolean portrait = settings.getBoolean("portrait", false);
+        startActivity(new Intent(this, portrait ? UprightActivity.class : GameActivity.class)
                 .putExtra("movies", movies.isChecked())
-                .putExtra("portrait", settings.getBoolean("portrait", false))
+                .putExtra("portrait", portrait)
                 .putExtra("height", settings.getInt("height", 720)));
     }
 
