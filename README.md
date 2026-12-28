@@ -2,7 +2,7 @@
 
 Android-based app for OpenKeeper updated daily with newest updates to the core
 
-Tested on Android 16 with ARM processor. Happy
+Tested on Android 16 with ARM processor. Other support is in testing
 
 In active testing, feedback is welcome.
 
@@ -64,7 +64,7 @@ In menus both sticks move the hand, **A** selects and **B** goes back.
 
 ## If something goes wrong
 
-Use Share Log Files, and post an issue on git
+Use Share Log Files, and post an issue on Git
 ## Licence
 
 The letters are [Grenze and Grenze Gotisch](https://github.com/Omnibus-Type) under the SIL Open Font License, see `app/src/main/assets/fonts`.
