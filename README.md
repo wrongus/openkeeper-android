@@ -4,8 +4,7 @@ Android-based app for OpenKeeper updated daily with newest updates to the core
 
 Tested on Android 16 with ARM processor. Happy
 
-**State: early.** Importing and converting the game works on a phone, playing is being tried out.
-OpenKeeper itself is also unfinished, so parts of the original game are missing or differ.
+In active testing, feedback is welcome.
 
 ## Get the APK
 
