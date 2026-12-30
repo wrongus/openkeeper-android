@@ -15,6 +15,11 @@ public final class AudioOutput {
         return status;
     }
 
+    /** A PC loses its device with the headphones, and the game starts its sound anew then */
+    public static boolean isDeviceReopened() {
+        return false;
+    }
+
     public static Result apply(AudioOutputMode mode) {
         status = new Result(mode == AudioOutputMode.AUTO, "Android chooses the audio output.");
         return status;
