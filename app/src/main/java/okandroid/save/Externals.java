@@ -103,6 +103,12 @@ public final class Externals {
             found = field.get(null);
         }
         if (found == null) {
+            found = objects.get(Renamed.path(name));
+        }
+        if (found == null && name.startsWith("level/variables/")) {
+            return null; // A setting that isn't one any more, see GraphReader
+        }
+        if (found == null) {
             throw new ClassNotFoundException("The save needs " + name + ", which is not in this level");
         }
         return found;

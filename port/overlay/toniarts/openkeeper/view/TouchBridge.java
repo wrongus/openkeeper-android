@@ -150,7 +150,11 @@ public final class TouchBridge implements GestureMouseInput.Game, GestureMouseIn
         // Pausing and opening the full screen map both switch the interaction off
         TouchGestures.Mode mode = TouchGestures.Mode.MENU;
         if (state(PossessionInteractionState.class) != null) {
-            mode = TouchGestures.Mode.POSSESSION;
+            // The game menu opens over this view, too
+            PlayerState player = state(PlayerState.class);
+            if (player == null || !player.isPaused()) {
+                mode = TouchGestures.Mode.POSSESSION;
+            }
         } else if (interaction() != null) {
             mode = TouchGestures.Mode.MAP;
         }

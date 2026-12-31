@@ -47,7 +47,7 @@ final class SavedGamesPage {
         if (this.name == null) {
             hint = saves.isEmpty() ? "There are no saved games yet." : null;
         } else if (!SavedGames.canSave(app)) {
-            hint = "Only a level that you play alone can be saved.";
+            hint = whyNot();
         } else {
             this.name.setText(SavedGames.suggestName(app));
             hint = null;
@@ -81,6 +81,11 @@ final class SavedGamesPage {
         }
     }
 
+    private String whyNot() {
+        return SavedGames.isPossessing(app) ? "Leave the creature first, then you can save."
+                : "Only a level that you play alone can be saved.";
+    }
+
     private void say(String text) {
         hint = null;
         if (message != null && message.getElement().getWidth() > 100) {
@@ -103,7 +108,7 @@ final class SavedGamesPage {
             return;
         }
         if (!SavedGames.canSave(app)) {
-            say("Only a level that you play alone can be saved.");
+            say(whyNot());
             return;
         }
         pendingName = SavedGames.cleanName(name.getRealText());

@@ -46,6 +46,7 @@ import toniarts.openkeeper.game.state.session.LocalGameSession;
 import toniarts.openkeeper.tools.convert.map.AI;
 import toniarts.openkeeper.tools.convert.map.IKwdFile;
 import toniarts.openkeeper.tools.convert.map.KwdFile;
+import toniarts.openkeeper.view.PossessionInteractionState;
 import toniarts.openkeeper.view.fogofwar.FogOfWarController;
 
 /**
@@ -131,7 +132,13 @@ public final class SavedGames {
     public static boolean canSave(Main app) {
         GameServerState server = app.getStateManager().getState(GameServerState.class);
         PlayerState player = app.getStateManager().getState(PlayerState.class);
-        return server != null && player != null && player.isPaused() && server.gameService instanceof LocalGameSession && server.game != null;
+        return server != null && player != null && player.isPaused() && !isPossessing(app) && server.gameService instanceof LocalGameSession && server.game != null;
+    }
+
+    /** The creature would stay possessed in the save, with nobody in it */
+    public static boolean isPossessing(Main app) {
+        PossessionInteractionState possession = app.getStateManager().getState(PossessionInteractionState.class);
+        return possession != null && possession.isEnabled();
     }
 
     /** A name for a save of the running level that no other has */
@@ -328,6 +335,12 @@ public final class SavedGames {
         }
         reader.restore(game.getSavedParts());
         game.setRestored();
+        // A newer build may need to know more about a job than the save has. The creatures look for another one then
+        List<Object> incomplete = reader.incomplete();
+        game.forgetTasks(incomplete);
+        for (Object each : incomplete) {
+            log(Logger.Level.INFO, "New since the save: " + each.getClass().getName(), null);
+        }
         log(Logger.Level.INFO, "Restored " + reader.size() + " objects, " + reader.reused() + " of them in place, in "
                 + (System.nanoTime() - start) / 1_000_000 + " ms", null);
     }

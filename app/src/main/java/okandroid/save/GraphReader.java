@@ -1,5 +1,7 @@
 package okandroid.save;
 
+import com.jme3.util.SafeArrayList;
+
 import java.io.DataInput;
 import java.io.IOException;
 import java.io.InvalidObjectException;
@@ -12,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
@@ -19,6 +22,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -58,6 +62,7 @@ public final class GraphReader {
         private boolean filled;
     }
 
+    private final Map<Node, Object[]> lists = new IdentityHashMap<>();
     private final Externals externals;
     private final Set<String> kept;
     private final Map<String, Shape> shapes = new HashMap<>();
@@ -125,6 +130,7 @@ public final class GraphReader {
         for (Node node : hashed) {
             fillHashed(node);
         }
+        addNewListeners();
     }
 
     // Reading
@@ -327,6 +333,10 @@ public final class GraphReader {
         switch (node.kind) {
             case PLAIN, LAMBDA -> {
                 Field[] now = fields(node.shape, node.made.getClass());
+                if (node.made instanceof SafeArrayList<?> list) {
+                    pairListeners(node, now, list);
+                    return;
+                }
                 for (int i = 0; i < now.length; i++) {
                     if (now[i] != null && !now[i].getType().isPrimitive()) {
                         if (kept.contains(now[i].getDeclaringClass().getName() + "#" + now[i].getName())) {
@@ -371,10 +381,41 @@ public final class GraphReader {
             if (refs.length == fresh.length) {
                 pair(refs[i], fresh[i]);
             }
-            for (int j = 0; j < fresh.length && nodes[refs[i]].made == null && nodes[refs[i]].kind == Kind.PLAIN; j++) {
+            for (int j = 0; j < fresh.length && nodes[refs[i]].made == null && (nodes[refs[i]].kind == Kind.PLAIN || nodes[refs[i]].kind == Kind.LAMBDA); j++) {
                 pair(refs[i], fresh[j]);
             }
         }
+    }
+
+    /** It holds them in either of two ways, which depends on what was last done with it */
+    private void pairListeners(Node node, Field[] now, SafeArrayList<?> list) {
+        for (int i = 0; i < now.length; i++) {
+            Node held = nodes[node.refs[i]];
+            if (now[i] != null && (held.kind == Kind.ARRAY || held.kind == Kind.COLLECTION)) {
+                Object[] fresh = list.toArray();
+                pairList(held.refs, fresh);
+                lists.put(node, fresh);
+            }
+        }
+    }
+
+    /** Listeners that the game only has since after the save */
+    private void addNewListeners() {
+        Set<String> saved = new HashSet<>();
+        for (Node node : nodes) {
+            if (node.shape != null) {
+                saved.add(node.kind == Kind.LAMBDA ? node.shape.lambda : node.type);
+            }
+        }
+        lists.forEach((node, fresh) -> {
+            for (Object listener : fresh) {
+                Kind kind = Kind.of(listener);
+                if (kind == Kind.LAMBDA && !saved.contains(Objects.shape(listener.getClass()))
+                        || kind == Kind.PLAIN && !saved.contains(listener.getClass().getName())) {
+                    ((SafeArrayList) node.made).add(listener);
+                }
+            }
+        });
     }
 
     private void keep(Node node, Object array) {
@@ -431,7 +472,7 @@ public final class GraphReader {
         return switch (node.kind) {
             case EXTERNAL -> externals.find((String) node.value);
             case STRING, BOOLEAN, BYTE, SHORT, CHARACTER, INTEGER, LONG, FLOAT, DOUBLE, INSTANT -> node.value;
-            case ENUM -> Enum.valueOf((Class) Objects.type(node.type), (String) node.value);
+            case ENUM -> constant(node.type, (String) node.value);
             case CLASS -> Objects.type(node.type);
             case FIELD -> {
                 Field field = Objects.type(node.type).getDeclaredField((String) node.value);
@@ -446,7 +487,7 @@ public final class GraphReader {
             case MAP -> Kind.MAPS.get(node.type).get();
             case SORTED_SET -> new TreeSet((Comparator) comparator(node));
             case SORTED_MAP -> new TreeMap((Comparator) comparator(node));
-            case ENUM_SET -> node.type.isEmpty() ? new java.util.HashSet<>() : EnumSet.noneOf((Class) Objects.type(node.type));
+            case ENUM_SET -> node.type.isEmpty() ? new HashSet<>() : EnumSet.noneOf((Class) Objects.type(node.type));
             case ENUM_MAP -> node.refs.length == 0 ? new HashMap<>() : new EnumMap((Class) Objects.type(nodes[node.refs[0]].type));
             case FIXED_LIST -> Collections.unmodifiableList((List) (node.backing = new ArrayList<>()));
             case FIXED_SET -> Collections.unmodifiableSet((Set) (node.backing = new LinkedHashSet<>()));
@@ -460,6 +501,26 @@ public final class GraphReader {
             case WEAK_REFERENCE -> new WeakReference<>(node.refs[0] == 0 ? null : get(nodes[node.refs[0]]));
             default -> throw new ClassNotFoundException("The new game has no counterpart of a saved " + node.kind);
         };
+    }
+
+    /** Null if it has no counterpart, which is only fine for the settings of a level. The new game has read those itself */
+    private static Object constant(String type, String name) throws ClassNotFoundException {
+        Object[] constants = Objects.type(type).getEnumConstants();
+        for (String known : new String[]{name, Renamed.constant(type, name)}) {
+            for (Object constant : constants) {
+                if (((Enum<?>) constant).name().equals(known)) {
+                    return constant;
+                }
+            }
+        }
+        if (type.startsWith(Renamed.LEVEL)) {
+            return null;
+        }
+        throw new ClassNotFoundException("The new game has no " + type + "#" + name);
+    }
+
+    private boolean isGone(int ref) throws ReflectiveOperationException, IOException {
+        return nodes[ref].kind == Kind.ENUM && get(ref) == null;
     }
 
     private Object plain(Node node, Class<?> type) throws ReflectiveOperationException {
@@ -480,7 +541,10 @@ public final class GraphReader {
                     found = true;
                 }
             }
-            if (!found) {
+            // A number or a yes or no that is new starts out as 0 or no
+            if (!found && types[i].isPrimitive()) {
+                arguments[i] = Array.get(Array.newInstance(types[i], 1), 0);
+            } else if (!found) {
                 throw new ClassNotFoundException("Another build has a different " + node.type);
             }
         }
@@ -556,15 +620,33 @@ public final class GraphReader {
         if (target instanceof Map map) {
             map.clear();
             for (int i = 0; i < node.refs.length; i += 2) {
-                map.put(get(node.refs[i]), get(node.refs[i + 1]));
+                if (!isGone(node.refs[i])) {
+                    map.put(get(node.refs[i]), get(node.refs[i + 1]));
+                }
             }
         } else {
             Collection all = (Collection) target;
             all.clear();
             for (int ref : node.refs) {
-                all.add(get(ref));
+                if (!isGone(ref)) {
+                    all.add(get(ref));
+                }
             }
         }
+    }
+
+    /** What this build has more of in it than the save knows, and which the new game had none of to complete it */
+    public List<Object> incomplete() {
+        List<Object> all = new ArrayList<>();
+        for (Node node : nodes) {
+            if (node.kind == Kind.PLAIN && node.made != null && !used.containsKey(node.made) && !node.made.getClass().isRecord()) {
+                Set<Field> known = new HashSet<>(Arrays.asList(fields(node.shape, node.made.getClass())));
+                if (!known.containsAll(Arrays.asList(Objects.fields(node.made.getClass())))) {
+                    all.add(node.made);
+                }
+            }
+        }
+        return all;
     }
 
 }

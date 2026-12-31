@@ -313,8 +313,42 @@ def patch_game_loop(t):
                    "                                    resting = false;\n                                }\n", "GameLoop wait")
 
 
+def patch_task_manager(t):
+    return replace(t, "    @Override\n    public Task getTaskById(long taskId) {\n", """    /** Leaves out what comes from a save and can't be gone on with */
+    public void forget(java.util.Collection<?> tasks) {
+        java.util.function.Predicate<Task> gone = task -> tasks.contains(task)
+                || task instanceof AbstractObjectiveTask nested && tasks.contains(nested.getCurrentTask());
+        for (Task task : List.copyOf(tasksByIds.values())) {
+            if (gone.test(task)) {
+                if (task instanceof AbstractTask known) {
+                    for (ICreatureController creature : known.getAssignees()) {
+                        try {
+                            known.unassign(creature);
+                        } catch (RuntimeException e) {
+                            // It lacks what it needs for that, too
+                        }
+                    }
+                }
+                tasksByIds.remove(task.getId());
+            }
+        }
+        taskQueues.values().forEach(queue -> queue.removeIf(gone));
+        fetchCrateTasks.values().removeIf(gone);
+        roomTasks.values().forEach(points -> points.keySet().retainAll(tasksByIds.keySet()));
+    }
+
+    @Override
+    public Task getTaskById(long taskId) {
+""", "TaskManager")
+
+
 def patch_loop_manager(t):
     return replace(t, "    public void pause() {\n", """    private boolean restored;
+
+    /** Leaves out what can't be gone on with, whoever is at it finds something else to do */
+    public void forgetTasks(java.util.Collection<?> tasks) {
+        ((toniarts.openkeeper.game.task.TaskManager) gameController.getTaskManager()).forget(tasks);
+    }
 
     /** All that a save has to hold */
     public Object[] getSavedParts() {
@@ -437,10 +471,10 @@ def patch_player_screen(t):
         ("    private enum PauseMenuState {", "    enum PauseMenuState {"),
         ("    private PauseMenuSettings pauseMenuSettings;\n", "    private PauseMenuSettings pauseMenuSettings;\n    private SavedGamesPage savedGames;\n"),
         ("        buttonFlasher.update(tpf);\n", "        buttonFlasher.update(tpf);\n        if (savedGames != null) {\n            savedGames.update();\n        }\n"),
-        ("        Element optionsMenu = nifty.getScreen(SCREEN_HUD_ID).findElementById(\"optionsMenu\");\n        MenuPage page",
+        ("        Element optionsMenu = getPauseMenuScreen().findElementById(\"optionsMenu\");\n        MenuPage page",
          "        if (SavedGames.isBusy()) {\n            return;\n        }\n"
          "        if (savedGames == null) {\n            savedGames = new SavedGamesPage(state.app, this);\n        }\n        savedGames.hide();\n"
-         "        Element optionsMenu = nifty.getScreen(SCREEN_HUD_ID).findElementById(\"optionsMenu\");\n        MenuPage page"),
+         "        Element optionsMenu = getPauseMenuScreen().findElementById(\"optionsMenu\");\n        MenuPage page"),
         ("""        buildSavedGamesList(page.columnOne);
         buildTextLabel(NOT_IMPLEMENTED_TEXT, "textNormal", page.columnOne);
         addContinueAndBack""",
@@ -615,6 +649,7 @@ EDITS = {
         t, "cam.setFrustumPerspective(45,", "cam.setFrustumPerspective(Portrait.fov(45, 1, cam),", "PossessionCameraState"),
     "utils/GameLoop.java": patch_game_loop,
     "game/state/loop/GameLoopManager.java": patch_loop_manager,
+    "game/task/TaskManager.java": patch_task_manager,
     "game/logic/GameLogicManager.java": lambda t: replace(
         t, "    private void runQueuedActions() {", "    public IGameLogicUpdatable[] getUpdatables() {\n        return updatables;\n    }\n\n"
         "    public void runQueuedActions() {", "GameLogicManager"),
@@ -808,15 +843,6 @@ def portrait_hud(t):
         t = replace(t, old, new, w)
 
         t = replace(t, 'id="statistics" x="5%" y="5%" height="90%" width="90%"', 'id="statistics" x="0" y="5%" height="90%" width="100%"', w)
-        for a, b in [
-            ('height="*" align="left" valign="top" childLayout="horizontal" padding="5px" childClip="true"',
-             'height="*" align="left" valign="top" childLayout="vertical" padding="5px" childClip="true"'),
-            ('id="#columnOne" width="50%"', 'id="#columnOne" width="100%" height="62%"'),
-            ('id="#columnTwo" width="50%"', 'id="#columnTwo" width="100%" height="38%"'),
-            ('height="90px" align="left" valign="bottom" childLayout="horizontal"', 'height="170px" align="left" valign="bottom" childLayout="vertical"'),
-            ('id="#navigationColumnOne" width="50%" height="100%"', 'id="#navigationColumnOne" width="100%" height="50%"'),
-            ('id="#navigationColumnTwo" width="50%" height="100%"', 'id="#navigationColumnTwo" width="100%" height="50%"')]:
-            t = replace(t, a, b, w)
         return t
 
     def possession(t):
@@ -840,6 +866,23 @@ def portrait_hud(t):
     if ids[1] - ids[0] != {"bottomBackgroundPanelTop"} or ids[0] - ids[1]:
         raise PortError(f"GameHUD.xml: parts got lost or doubled: {ids[0] ^ ids[1]}")
     return new
+
+
+def portrait_controls(t):
+    """The game menu's columns go below each other"""
+    w = "MyControls.xml"
+    old = element(t, '<panel childLayout="vertical" backgroundColor="#0008"', w)
+    new = old
+    for a, b in [
+        ('height="*" align="left" valign="top" childLayout="horizontal" padding="5px" childClip="true"',
+         'height="*" align="left" valign="top" childLayout="vertical" padding="5px" childClip="true"'),
+        ('id="#columnOne" width="50%"', 'id="#columnOne" width="100%" height="62%"'),
+        ('id="#columnTwo" width="50%"', 'id="#columnTwo" width="100%" height="38%"'),
+        ('height="90px" align="left" valign="bottom" childLayout="horizontal"', 'height="170px" align="left" valign="bottom" childLayout="vertical"'),
+        ('id="#navigationColumnOne" width="50%" height="100%"', 'id="#navigationColumnOne" width="100%" height="50%"'),
+        ('id="#navigationColumnTwo" width="50%" height="100%"', 'id="#navigationColumnTwo" width="100%" height="50%"')]:
+        new = replace(new, a, b, w)
+    return replace(t, old, new, w)
 
 
 def portrait_menu(t):
@@ -913,9 +956,12 @@ def port(upstream, out):
         file = out / "resources" / name
         file.write_text(edit(file.read_text(encoding="utf-8").replace("\r\n", "\n")), encoding="utf-8")
         done.add(name)
-    for name, edit in {"GameHUD": portrait_hud, "MainMenu": portrait_menu}.items():
+    for name, edit in {"GameHUD": portrait_hud, "MainMenu": portrait_menu, "MyControls": portrait_controls}.items():
         interface = out / "resources/Interface"
-        (interface / f"{name}Portrait.xml").write_text(edit((interface / f"{name}.xml").read_text(encoding="utf-8")), encoding="utf-8")
+        text = edit((interface / f"{name}.xml").read_text(encoding="utf-8"))
+        if name != "MyControls":
+            text = replace(text, "Interface/MyControls.xml", "Interface/MyControlsPortrait.xml", name)
+        (interface / f"{name}Portrait.xml").write_text(text, encoding="utf-8")
     missing = (EDITS.keys() | ASSET_EDITS.keys()) - done
     if missing:
         raise PortError(f"Files to edit are gone: {sorted(missing)}")
