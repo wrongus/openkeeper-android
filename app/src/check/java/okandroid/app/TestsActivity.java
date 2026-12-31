@@ -40,11 +40,11 @@ import toniarts.openkeeper.tools.convert.map.IKwdFile;
 /** Runs OpenKeeper's own unit tests on Android, only in the "check" build. */
 public final class TestsActivity extends Activity {
 
-    /** These read OpenKeeper's log through java.util.logging, or need the jar file or class proxies of a PC. */
+    /** These read OpenKeeper's log through java.util.logging, or need the jar file, class proxies or XML schemas of a PC. */
     private static final Set<String> PC_ONLY = Set.of(
             "logsWhyItPlansNothingWhenItStartsToAndNotOnEveryTick()", "logsWhatItDecidesWithTheTickAndTheReasonWhenTheLogIsOn()",
             "testEveryComponentIsRegistered()", "overrunLogShowsHowLongTheTickTook()",
-            "lateFrameDoesNotEndThePictureOnceTheDecoderIsDone()");
+            "lateFrameDoesNotEndThePictureOnceTheDecoderIsDone()", "hudFileIsValid()");
 
     private int passed;
     private int failed;
