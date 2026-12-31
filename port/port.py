@@ -259,6 +259,9 @@ def port_tests(upstream, out):
         for pattern, new in RENAMES:
             text = re.sub(pattern, new, text)
         text = text.replace("InvocationHandler.invokeDefault(", "okandroid.app.TestsActivity.invokeDefault(")
+        # Android has no folder with the assets, they are in the app
+        text = re.sub(r'Files\.readString\(Path\.of\("assets(/[^"]+)"\)\)',
+                      r'new String(okandroid.app.TestsActivity.class.getResourceAsStream("\1").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)', text)
         # On Android rewind() returns a plain Buffer
         text = re.sub(r"\(\(FloatBuffer\) (.+)\)\.duplicate\(\)\.rewind\(\)\.get\(",
                       r"((FloatBuffer) ((FloatBuffer) \1).duplicate().rewind()).get(", text)
@@ -473,7 +476,7 @@ def patch_player_screen(t):
         ("        buttonFlasher.update(tpf);\n", "        buttonFlasher.update(tpf);\n        if (savedGames != null) {\n            savedGames.update();\n        }\n"),
         ("        Element optionsMenu = getPauseMenuScreen().findElementById(\"optionsMenu\");\n        MenuPage page",
          "        if (SavedGames.isBusy()) {\n            return;\n        }\n"
-         "        if (savedGames == null) {\n            savedGames = new SavedGamesPage(state.app, this);\n        }\n        savedGames.hide();\n"
+         "        if (savedGames != null) {\n            savedGames.hide();\n        } else if (state != null) {\n            savedGames = new SavedGamesPage(state.app, this);\n        }\n"
          "        Element optionsMenu = getPauseMenuScreen().findElementById(\"optionsMenu\");\n        MenuPage page"),
         ("""        buildSavedGamesList(page.columnOne);
         buildTextLabel(NOT_IMPLEMENTED_TEXT, "textNormal", page.columnOne);
