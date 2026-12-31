@@ -178,6 +178,9 @@ public final class TestsActivity extends Activity {
     private void run() throws Exception {
         checkContainers();
         checkSaves();
+        // On a PC this only ends the thread, and some tests start a server without a level. Android would end the whole app
+        Thread.setDefaultUncaughtExceptionHandler((thread, e) -> log(Logger.Level.WARNING, "Thread " + thread.getName()
+                + " died in " + running, e));
         List<DiscoverySelector> classes = new ArrayList<>();
         try (BufferedReader in = new BufferedReader(new InputStreamReader(
                 getClass().getResourceAsStream("/openkeeper-tests.txt"), StandardCharsets.UTF_8))) {
